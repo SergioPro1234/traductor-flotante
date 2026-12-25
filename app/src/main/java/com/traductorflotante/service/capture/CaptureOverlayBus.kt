@@ -41,8 +41,18 @@ object CaptureOverlayBus {
     private val _isSessionActive = MutableStateFlow(false)
     val isSessionActive: StateFlow<Boolean> = _isSessionActive.asStateFlow()
 
+    private val _lastOcrOriginal = MutableStateFlow<String?>(null)
+    val lastOcrOriginal: StateFlow<String?> = _lastOcrOriginal.asStateFlow()
+
+    private val _lastOcrTranslated = MutableStateFlow<String?>(null)
+    val lastOcrTranslated: StateFlow<String?> = _lastOcrTranslated.asStateFlow()
+
     fun emit(newState: OverlayResultState?) {
         _state.value = newState
+        if (newState is OverlayResultState.Translated) {
+            _lastOcrOriginal.value = newState.originalText
+            _lastOcrTranslated.value = newState.translatedText
+        }
     }
 
     fun clear() {

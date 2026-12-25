@@ -4,6 +4,7 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) enfocada excl
 
 ## Descargas de prueba
 
+* **Etapa 4 — Comunicación por voz (`v0.5.0` release optimizado R8 + `arm64-v8a`, `32 MB`):** [TraductorFlotante-v0.5.0-voz-optimizado.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.5.0-voz-optimizado.apk)
 * **Optimizado release (`v0.4.6` — indicador `ONLINE`/`OFFLINE` + normalización OCR + R8, `32 MB`):** [TraductorFlotante-v0.4.6-optimizado.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.6-optimizado.apk)
 * **Optimizado release (`v0.4.5` — R8 + `arm64-v8a`, `32 MB`):** [TraductorFlotante-v0.4.5-optimizado.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.5-optimizado.apk)
 * **Corrección contextual `meet` + modo online opcional (`v0.4.5` debug — `arm64-v8a`, `48 MB`):** [TraductorFlotante-v0.4.5-meet-online.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.5-meet-online.apk)
@@ -16,8 +17,8 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) enfocada excl
 * **Etapa 2.2 (`v0.2.2`):** [TraductorFlotante-v0.2.2-etapa2.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.2.2-etapa2.apk)
 * **Etapa 1 (`v0.1.0`):** [TraductorFlotante-v0.1.0-etapa1.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.1.0-etapa1.apk)
 
-### Novedades en `v0.4.5`
-* Corrección contextual offline de expresiones con `meet` (`Meet me` → `Encuéntrame`, `Let's meet` → `Reunámonos`, `We should meet` → `Deberíamos reunirnos`), manteniendo `Nice to meet you` → `Encantado de conocerte`.
-* Modo online opcional gratuito con **MyMemory Translation API** (sin API key, 5.000 caracteres/día), **solo con autorización explícita** del usuario y respaldo automático a ML Kit offline si no hay conexión o se alcanza el límite.
-* Selector de **Motor de traducción** en Ajustes y tarjeta de consentimiento única en la pantalla de prueba.
-* 54/54 pruebas unitarias aprobadas.
+### Novedades en `v0.5.0` (Etapa 4 — Comunicación por voz)
+* **Módulo 1 — «Mi idioma» (Español):** dictado a texto con `SpeechRecognizer`, edición/copia/compartir, lectura en voz alta con `TextToSpeech` (reproducir, repetir, detener) y carga del texto pegado o del último OCR.
+* **Módulo 2 — «Español ↔ Inglés»:** dictar en español y traducir al inglés con pronunciación en voz alta, o escribir/pegar/cargar OCR en inglés y traducirlo al español con audio. Reutiliza `TranslationOrchestrator` e indicadores `ONLINE`/`OFFLINE`.
+* Botón compacto **Escuchar traducción** en la tarjeta flotante OCR.
+* 58/58 pruebas unitarias aprobadas.

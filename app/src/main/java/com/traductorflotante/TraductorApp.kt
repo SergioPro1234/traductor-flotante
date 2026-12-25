@@ -7,6 +7,8 @@ import com.traductorflotante.core.preferences.DataStoreUserPreferencesRepository
 import com.traductorflotante.core.preferences.UserPreferencesRepository
 import com.traductorflotante.data.ocr.MlKitOcrProcessor
 import com.traductorflotante.data.ocr.OcrProcessor
+import com.traductorflotante.data.speech.SpeechToTextManager
+import com.traductorflotante.data.speech.TextToSpeechManager
 import com.traductorflotante.data.translation.MlKitLanguageDetector
 import com.traductorflotante.data.translation.MlKitTranslationEngine
 import com.traductorflotante.data.translation.MyMemoryTranslationEngine
@@ -33,6 +35,12 @@ class AppContainer(application: Application) {
     }
     val ocrProcessor: OcrProcessor by lazy {
         MlKitOcrProcessor()
+    }
+    val speechToTextManager: SpeechToTextManager by lazy {
+        SpeechToTextManager(application)
+    }
+    val textToSpeechManager: TextToSpeechManager by lazy {
+        TextToSpeechManager(application)
     }
 }
 

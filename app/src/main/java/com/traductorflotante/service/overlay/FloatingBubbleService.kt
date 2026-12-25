@@ -106,12 +106,17 @@ class FloatingBubbleService : Service() {
             context = this,
             windowManager = windowManager,
             onSelectAnother = {
+                (application as TraductorApp).container.textToSpeechManager.stop()
                 CaptureOverlayBus.clear()
                 startRegionSelection()
             },
             onClose = {
+                (application as TraductorApp).container.textToSpeechManager.stop()
                 CaptureOverlayBus.clear()
                 viewManager.setBubbleVisible(true)
+            },
+            onSpeak = { text, language ->
+                (application as TraductorApp).container.textToSpeechManager.speak(text, language)
             }
         )
 

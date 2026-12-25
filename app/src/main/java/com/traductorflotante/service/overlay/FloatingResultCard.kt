@@ -28,7 +28,8 @@ class FloatingResultCard(
     private val context: Context,
     private val windowManager: WindowManager,
     private val onSelectAnother: () -> Unit,
-    private val onClose: () -> Unit
+    private val onClose: () -> Unit,
+    private val onSpeak: ((text: String, language: AppLanguage) -> Unit)? = null
 ) {
     private var cardView: View? = null
     private var cardParams: WindowManager.LayoutParams? = null
@@ -311,7 +312,32 @@ class FloatingResultCard(
         }
 
         if (state != OverlayResultState.Processing) {
-            root.addView(spacer(dp(14)))
+            root.addView(spacer(dp(12)))
+            if (state is OverlayResultState.Translated && onSpeak != null) {
+                root.addView(
+                    TextView(context).apply {
+                        text = if (es) "🔊 Escuchar traducción" else "🔊 Listen translation"
+                        setTextColor(Color.WHITE)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        typeface = Typeface.DEFAULT_BOLD
+                        gravity = Gravity.CENTER
+                        setPadding(dp(10), dp(10), dp(10), dp(10))
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = dp(12).toFloat()
+                            setColor(Color.parseColor("#0F766E"))
+                        }
+                        setOnClickListener {
+                            onSpeak.invoke(state.translatedText, state.target)
+                        }
+                    }
+                )
+                root.addView(spacer(dp(8)))
+            }
             val actions = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
             }

@@ -47,10 +47,14 @@ import com.traductorflotante.ui.AppUiState
 import com.traductorflotante.ui.AppViewModel
 import com.traductorflotante.ui.components.copyFor
 import com.traductorflotante.ui.home.HomeScreen
+import com.traductorflotante.data.speech.SpeechToTextManager
+import com.traductorflotante.data.speech.TextToSpeechManager
 import com.traductorflotante.ui.onboarding.OnboardingScreen
 import com.traductorflotante.ui.settings.SettingsScreen
 import com.traductorflotante.ui.translation.TranslationDemoScreen
 import com.traductorflotante.ui.translation.TranslationDemoViewModel
+import com.traductorflotante.ui.voice.BilingualVoiceScreen
+import com.traductorflotante.ui.voice.MyLanguageScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -59,6 +63,8 @@ private object Routes {
     const val HOME = "home"
     const val SETTINGS = "settings"
     const val TRANSLATION_DEMO = "translation_demo"
+    const val MY_LANGUAGE = "my_language"
+    const val BILINGUAL_VOICE = "bilingual_voice"
 }
 
 class MainActivity : ComponentActivity() {
@@ -85,6 +91,8 @@ class MainActivity : ComponentActivity() {
                 TraductorFlotanteRoot(
                     viewModel = viewModel,
                     translationOrchestrator = container.translationOrchestrator,
+                    speechManager = container.speechToTextManager,
+                    ttsManager = container.textToSpeechManager,
                     shouldOpenTranslator = shouldOpenTranslator,
                     onTranslatorNavigated = { openTranslatorSignal.value = false }
                 )
@@ -109,6 +117,8 @@ class MainActivity : ComponentActivity() {
 private fun TraductorFlotanteRoot(
     viewModel: AppViewModel,
     translationOrchestrator: TranslationOrchestrator,
+    speechManager: SpeechToTextManager,
+    ttsManager: TextToSpeechManager,
     shouldOpenTranslator: Boolean,
     onTranslatorNavigated: () -> Unit
 ) {
@@ -295,6 +305,12 @@ private fun TraductorFlotanteRoot(
                             },
                             onOpenTranslationDemo = {
                                 navController.navigate(Routes.TRANSLATION_DEMO)
+                            },
+                            onOpenMyLanguage = {
+                                navController.navigate(Routes.MY_LANGUAGE)
+                            },
+                            onOpenBilingualVoice = {
+                                navController.navigate(Routes.BILINGUAL_VOICE)
                             }
                         )
                     }
@@ -344,6 +360,34 @@ private fun TraductorFlotanteRoot(
                             onInputChange = demoViewModel::updateInputText,
                             onTranslate = { demoViewModel.translate(state.preferences) },
                             onSelectTranslationMode = viewModel::updateTranslationMode
+                        )
+                    }
+
+                    composable(Routes.MY_LANGUAGE) {
+                        MyLanguageScreen(
+                            speechManager = speechManager,
+                            ttsManager = ttsManager,
+                            onBack = { navController.popBackStack() },
+                            onShowMessage = { message ->
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(message)
+                                }
+                            }
+                        )
+                    }
+
+                    composable(Routes.BILINGUAL_VOICE) {
+                        BilingualVoiceScreen(
+                            preferences = state.preferences,
+                            translationOrchestrator = translationOrchestrator,
+                            speechManager = speechManager,
+                            ttsManager = ttsManager,
+                            onBack = { navController.popBackStack() },
+                            onShowMessage = { message ->
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(message)
+                                }
+                            }
                         )
                     }
                 }
