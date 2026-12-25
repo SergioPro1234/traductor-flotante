@@ -316,9 +316,9 @@ fun HomeScreen(
                             )
                             Text(
                                 text = if (preferences.primaryLanguage == AppLanguage.SPANISH) {
-                                    "Descarga los modelos ES/EN y prueba traducción local y caché LRU."
+                                    "Descarga los modelos ES/EN y prueba la traducción local."
                                 } else {
-                                    "Download ES/EN models and test local translation and LRU cache."
+                                    "Download ES/EN models and test local translation."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

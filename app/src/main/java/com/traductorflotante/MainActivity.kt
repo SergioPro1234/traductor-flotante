@@ -173,8 +173,7 @@ private fun TraductorFlotanteRoot(
                             onRefreshModels = demoViewModel::refreshModelStates,
                             onDirectionChange = demoViewModel::setDirection,
                             onInputChange = demoViewModel::updateInputText,
-                            onTranslate = { demoViewModel.translate(state.preferences) },
-                            onClearCache = demoViewModel::clearCache
+                            onTranslate = { demoViewModel.translate(state.preferences) }
                         )
                     }
                 }

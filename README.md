@@ -4,15 +4,13 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) enfocada excl
 
 ## Descargas de prueba
 
+* **Etapa 2.1 (`v0.2.1` — correcciones HONOR 400):** [TraductorFlotante-v0.2.1-etapa2.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.2.1-etapa2.apk)
 * **Etapa 2 (`v0.2.0`):** [TraductorFlotante-v0.2.0-etapa2.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.2.0-etapa2.apk)
 * **Etapa 1 (`v0.1.0`):** [TraductorFlotante-v0.1.0-etapa1.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.1.0-etapa1.apk)
 
-### Contenido de la Etapa 2
-* Todo lo incluido en la Etapa 1 (bienvenida, configuración de idiomas, DataStore, vista informativa de permisos y ajustes).
-* Motor de traducción local gratuito **Google ML Kit On-device Translation** (`es ↔ en`).
-* Descarga de modelos bajo demanda con opción *Solo Wi-Fi* y eliminación de modelos.
-* Detección de idioma con **ML Kit Language ID** (`es`/`en`).
-* Cumplimiento estricto de `LanguagePolicy` y caché LRU en memoria.
-* Pantalla de demostración accesible desde Inicio.
+### Correcciones en `v0.2.1`
+* Caché LRU mantenida internamente sin contadores ni etiquetas técnicas en la interfaz.
+* Detección automática ajustada para palabras aisladas y textos cortos (`«perro»`, `«idk bro»`) con intento de traducción en lugar de bloqueo.
+* Dirección explícita (`EN → ES` / `ES → EN`) respetada sin omisiones por detecciones erróneas en jerga o abreviaciones.
 
 *Aún no incluye burbuja flotante, OCR ni servicios de accesibilidad.*

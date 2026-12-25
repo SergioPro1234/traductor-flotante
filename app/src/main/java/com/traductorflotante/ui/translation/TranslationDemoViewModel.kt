@@ -28,17 +28,14 @@ data class TranslationDemoUiState(
     val inputText: String = "",
     val isTranslating: Boolean = false,
     val lastOutcome: TranslationOutcome? = null,
-    val downloadError: String? = null,
-    val cacheSize: Int = 0
+    val downloadError: String? = null
 )
 
 class TranslationDemoViewModel(
     private val orchestrator: TranslationOrchestrator
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
-        TranslationDemoUiState(cacheSize = orchestrator.cacheSize())
-    )
+    private val _uiState = MutableStateFlow(TranslationDemoUiState())
     val uiState: StateFlow<TranslationDemoUiState> = _uiState.asStateFlow()
 
     init {
@@ -64,8 +61,7 @@ class TranslationDemoViewModel(
                         ModelState.DOWNLOADED
                     } else {
                         ModelState.NOT_DOWNLOADED
-                    },
-                    cacheSize = orchestrator.cacheSize()
+                    }
                 )
             }
         }
@@ -118,7 +114,6 @@ class TranslationDemoViewModel(
             orchestrator.deleteModel(language).onSuccess {
                 setModelState(language, ModelState.NOT_DOWNLOADED)
                 orchestrator.clearCache()
-                _uiState.update { it.copy(cacheSize = orchestrator.cacheSize()) }
             }
         }
     }
@@ -154,16 +149,10 @@ class TranslationDemoViewModel(
             _uiState.update {
                 it.copy(
                     isTranslating = false,
-                    lastOutcome = outcome,
-                    cacheSize = orchestrator.cacheSize()
+                    lastOutcome = outcome
                 )
             }
         }
-    }
-
-    fun clearCache() {
-        orchestrator.clearCache()
-        _uiState.update { it.copy(cacheSize = orchestrator.cacheSize()) }
     }
 
     private fun setModelState(language: AppLanguage, modelState: ModelState) {

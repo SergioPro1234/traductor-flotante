@@ -22,6 +22,7 @@ class TranslationOrchestratorTest {
             AppLanguage.SPANISH,
             AppLanguage.ENGLISH
         ),
+        private val customTranslations: Map<String, String> = emptyMap(),
         private val failWith: Throwable? = null
     ) : TranslationEngine {
         var translateCalls = 0
@@ -46,13 +47,20 @@ class TranslationOrchestratorTest {
         ): Result<String> {
             translateCalls++
             failWith?.let { return Result.failure(it) }
-            return Result.success("[${source.code}->${target.code}] $text")
+            val key = "${source.code}->${target.code}:$text"
+            return Result.success(customTranslations[key] ?: "[${source.code}->${target.code}] $text")
         }
     }
 
     private val bothSpanishPrimary = UserPreferences(
         onboardingCompleted = true,
         primaryLanguage = AppLanguage.SPANISH,
+        languageMode = LanguageMode.BOTH
+    )
+
+    private val bothEnglishPrimary = UserPreferences(
+        onboardingCompleted = true,
+        primaryLanguage = AppLanguage.ENGLISH,
         languageMode = LanguageMode.BOTH
     )
 
@@ -93,13 +101,83 @@ class TranslationOrchestratorTest {
     }
 
     @Test
-    fun unsupportedLanguage_returnsError() = runTest {
-        val engine = FakeEngine()
-        val detector = FakeDetector(mapOf("Bonjour" to null))
+    fun singleWordUndetected_perro_attemptsTranslationWithoutBlocking() = runTest {
+        val engine = FakeEngine(
+            customTranslations = mapOf(
+                "es->en:perro" to "dog",
+                "en->es:perro" to "perro"
+            )
+        )
+        val detector = FakeDetector(mapOf("perro" to null))
         val orchestrator = TranslationOrchestrator(engine, detector)
 
-        val outcome = orchestrator.translateIncoming("Bonjour", bothSpanishPrimary)
-        assertEquals(TranslationOutcome.Failure(TranslationError.UnsupportedLanguage), outcome)
+        // Si el idioma principal es inglés, "perro" se traduce ES -> EN aunque ML Kit devuelva null
+        val toEnglish = orchestrator.translateIncoming("perro", bothEnglishPrimary)
+        assertEquals(
+            TranslationOutcome.Translated(
+                originalText = "perro",
+                translatedText = "dog",
+                source = AppLanguage.SPANISH,
+                target = AppLanguage.ENGLISH,
+                fromCache = false
+            ),
+            toEnglish
+        )
+
+        // Si el idioma principal es español y el resultado no cambia, se omite limpiamente
+        val unchangedInSpanish = orchestrator.translateIncoming("perro", bothSpanishPrimary)
+        assertTrue(unchangedInSpanish is TranslationOutcome.Skipped)
+        assertEquals(
+            SkipReason.SAME_AS_PRIMARY_LANGUAGE,
+            (unchangedInSpanish as TranslationOutcome.Skipped).reason
+        )
+    }
+
+    @Test
+    fun slangExpression_idkBro_isNotBlockedByMissingOrWrongDetection() = runTest {
+        val engine = FakeEngine(
+            customTranslations = mapOf(
+                "en->es:idk bro" to "no sé hermano"
+            )
+        )
+        // Simulamos que el detector falla o confunde el idioma de "idk bro"
+        val detector = FakeDetector(mapOf("idk bro" to null))
+        val orchestrator = TranslationOrchestrator(engine, detector)
+
+        // En Auto intenta traducir y entrega resultado
+        val autoOutcome = orchestrator.translateIncoming("idk bro", bothSpanishPrimary)
+        assertEquals(
+            TranslationOutcome.Translated(
+                originalText = "idk bro",
+                translatedText = "no sé hermano",
+                source = AppLanguage.ENGLISH,
+                target = AppLanguage.SPANISH,
+                fromCache = false
+            ),
+            autoOutcome
+        )
+
+        // En dirección explícita EN -> ES aunque el detector diga ES erróneamente, respeta la dirección
+        val misdetectedOrchestrator = TranslationOrchestrator(
+            engine = FakeEngine(customTranslations = mapOf("en->es:idk bro" to "no sé hermano")),
+            detector = FakeDetector(mapOf("idk bro" to AppLanguage.SPANISH))
+        )
+        val explicitOutcome = misdetectedOrchestrator.translateExplicit(
+            text = "idk bro",
+            source = AppLanguage.ENGLISH,
+            target = AppLanguage.SPANISH,
+            preferences = bothSpanishPrimary
+        )
+        assertEquals(
+            TranslationOutcome.Translated(
+                originalText = "idk bro",
+                translatedText = "no sé hermano",
+                source = AppLanguage.ENGLISH,
+                target = AppLanguage.SPANISH,
+                fromCache = false
+            ),
+            explicitOutcome
+        )
     }
 
     @Test
@@ -116,7 +194,7 @@ class TranslationOrchestratorTest {
     }
 
     @Test
-    fun bidirectionalTranslation_usesCacheOnRepeatedCall() = runTest {
+    fun bidirectionalTranslation_reusesInternalCacheOnRepeatedCall() = runTest {
         val engine = FakeEngine()
         val detector = FakeDetector(
             mapOf(
@@ -139,10 +217,11 @@ class TranslationOrchestratorTest {
             firstEnEs
         )
 
-        // EN -> ES segunda vez (caché LRU)
+        // EN -> ES segunda vez (caché LRU interna)
         val secondEnEs = orchestrator.translateIncoming("Press start", bothSpanishPrimary)
         assertTrue((secondEnEs as TranslationOutcome.Translated).fromCache)
         assertEquals(1, engine.translateCalls)
+        assertEquals(1, orchestrator.cacheSize())
 
         // ES -> EN explícito
         val esEn = orchestrator.translateExplicit(
@@ -162,24 +241,6 @@ class TranslationOrchestratorTest {
             esEn
         )
         assertEquals(2, engine.translateCalls)
-    }
-
-    @Test
-    fun explicitTranslation_skipsWhenTextAlreadyInTargetLanguage() = runTest {
-        val engine = FakeEngine()
-        val detector = FakeDetector(mapOf("Hello" to AppLanguage.ENGLISH))
-        val orchestrator = TranslationOrchestrator(engine, detector)
-
-        val outcome = orchestrator.translateExplicit(
-            text = "Hello",
-            source = AppLanguage.SPANISH,
-            target = AppLanguage.ENGLISH,
-            preferences = bothSpanishPrimary
-        )
-
-        assertTrue(outcome is TranslationOutcome.Skipped)
-        assertEquals(SkipReason.ALREADY_IN_TARGET_LANGUAGE, (outcome as TranslationOutcome.Skipped).reason)
-        assertEquals(0, engine.translateCalls)
     }
 
     @Test

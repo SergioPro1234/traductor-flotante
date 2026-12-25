@@ -40,6 +40,6 @@ class MlKitLanguageDetector(
     }
 
     companion object {
-        const val DEFAULT_CONFIDENCE_THRESHOLD = 0.5f
+        const val DEFAULT_CONFIDENCE_THRESHOLD = 0.35f
     }
 }

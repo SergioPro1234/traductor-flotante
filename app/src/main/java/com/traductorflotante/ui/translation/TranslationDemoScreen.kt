@@ -69,7 +69,6 @@ fun TranslationDemoScreen(
     onDirectionChange: (DemoDirection) -> Unit,
     onInputChange: (String) -> Unit,
     onTranslate: () -> Unit,
-    onClearCache: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val es = preferences.primaryLanguage == AppLanguage.SPANISH
@@ -324,36 +323,6 @@ fun TranslationDemoScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Cache info footer
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (es) {
-                                "Caché LRU en memoria: ${uiState.cacheSize}"
-                            } else {
-                                "In-memory LRU cache: ${uiState.cacheSize}"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        TextButton(onClick = onClearCache) {
-                            Text(if (es) "Limpiar" else "Clear")
-                        }
-                    }
-                }
-
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
@@ -453,25 +422,11 @@ private fun OutcomeCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        StatusPill(
-                            text = "${outcome.source.code.uppercase()} → ${outcome.target.code.uppercase()}",
-                            backgroundColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                        StatusPill(
-                            text = if (outcome.fromCache) {
-                                if (isSpanishUi) "Caché LRU" else "LRU Cache"
-                            } else {
-                                if (isSpanishUi) "ML Kit local" else "Local ML Kit"
-                            },
-                            backgroundColor = if (outcome.fromCache) StatusBlueContainer else StatusGreenContainer,
-                            contentColor = if (outcome.fromCache) StatusBlue else StatusGreen
-                        )
-                    }
+                    StatusPill(
+                        text = "${outcome.source.code.uppercase()} → ${outcome.target.code.uppercase()}",
+                        backgroundColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = outcome.translatedText,

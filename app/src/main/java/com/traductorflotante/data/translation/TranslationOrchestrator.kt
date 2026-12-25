@@ -42,7 +42,22 @@ class TranslationOrchestrator(
         }
 
         val detected = detector.detect(cleaned)
-            ?: return TranslationOutcome.Failure(TranslationError.UnsupportedLanguage)
+        if (detected == null) {
+            // Para palabras aisladas o jerga corta (p. ej. "perro", "idk bro") donde ML Kit
+            // no tiene confianza suficiente, intentamos traducir hacia el idioma principal
+            // en lugar de bloquear con un error innecesario.
+            val fallbackSource = if (preferences.primaryLanguage == AppLanguage.SPANISH) {
+                AppLanguage.ENGLISH
+            } else {
+                AppLanguage.SPANISH
+            }
+            return executeTranslation(
+                text = cleaned,
+                source = fallbackSource,
+                target = preferences.primaryLanguage,
+                skipIfUnchanged = true
+            )
+        }
 
         return when (val decision = LanguagePolicy.evaluateIncoming(preferences, detected)) {
             TranslationDecision.NoTranslationNeeded -> TranslationOutcome.Skipped(
@@ -60,8 +75,9 @@ class TranslationOrchestrator(
     }
 
     /**
-     * Traduce de forma explícita entre [source] y [target] (por ejemplo en pruebas o respuestas),
-     * verificando primero la política del usuario y si el texto ya está en [target].
+     * Traduce de forma explícita entre [source] y [target] (por ejemplo EN → ES o ES → EN),
+     * respetando la política de idioma del usuario y la dirección elegida sin bloquear
+     * por detecciones imprecisas en palabras cortas o abreviaciones (como "idk bro").
      */
     suspend fun translateExplicit(
         text: String,
@@ -87,15 +103,6 @@ class TranslationOrchestrator(
                 originalText = cleaned,
                 reason = SkipReason.ALREADY_IN_TARGET_LANGUAGE,
                 detectedLanguage = source
-            )
-        }
-
-        val detected = detector.detect(cleaned)
-        if (detected == target) {
-            return TranslationOutcome.Skipped(
-                originalText = cleaned,
-                reason = SkipReason.ALREADY_IN_TARGET_LANGUAGE,
-                detectedLanguage = detected
             )
         }
 
@@ -129,16 +136,25 @@ class TranslationOrchestrator(
     private suspend fun executeTranslation(
         text: String,
         source: AppLanguage,
-        target: AppLanguage
+        target: AppLanguage,
+        skipIfUnchanged: Boolean = false
     ): TranslationOutcome {
         cache.get(source, target, text)?.let { cached ->
-            return TranslationOutcome.Translated(
-                originalText = text,
-                translatedText = cached,
-                source = source,
-                target = target,
-                fromCache = true
-            )
+            return if (skipIfUnchanged && cached.trim().equals(text, ignoreCase = true)) {
+                TranslationOutcome.Skipped(
+                    originalText = text,
+                    reason = SkipReason.SAME_AS_PRIMARY_LANGUAGE,
+                    detectedLanguage = target
+                )
+            } else {
+                TranslationOutcome.Translated(
+                    originalText = text,
+                    translatedText = cached,
+                    source = source,
+                    target = target,
+                    fromCache = true
+                )
+            }
         }
 
         if (!engine.isModelDownloaded(source)) {
@@ -151,13 +167,21 @@ class TranslationOrchestrator(
         return engine.translate(text, source, target).fold(
             onSuccess = { translated ->
                 cache.put(source, target, text, translated)
-                TranslationOutcome.Translated(
-                    originalText = text,
-                    translatedText = translated,
-                    source = source,
-                    target = target,
-                    fromCache = false
-                )
+                if (skipIfUnchanged && translated.trim().equals(text, ignoreCase = true)) {
+                    TranslationOutcome.Skipped(
+                        originalText = text,
+                        reason = SkipReason.SAME_AS_PRIMARY_LANGUAGE,
+                        detectedLanguage = target
+                    )
+                } else {
+                    TranslationOutcome.Translated(
+                        originalText = text,
+                        translatedText = translated,
+                        source = source,
+                        target = target,
+                        fromCache = false
+                    )
+                }
             },
             onFailure = { error ->
                 TranslationOutcome.Failure(TranslationError.TranslationFailed(error.localizedMessage))
