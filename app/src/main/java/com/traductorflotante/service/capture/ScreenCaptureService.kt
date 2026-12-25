@@ -4,13 +4,17 @@ import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -36,79 +40,125 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Servicio efímero de captura única (foregroundServiceType="mediaProjection").
- * Captura exactamente un fotograma en memoria, recorta la región marcada,
- * ejecuta OCR + traducción local y libera todos los recursos de inmediato.
- * No guarda capturas ni conversaciones.
+ * Servicio que mantiene viva una única sesión válida de MediaProjection para
+ * reutilizarla en múltiples selecciones OCR bajo demanda, sin repetir el diálogo
+ * del sistema ni capturar continuamente.
+ *
+ * Mientras el usuario no marca una región, cada frame entrante se descarta al instante
+ * con image.close() sin copiar bitmaps, sin ejecutar OCR y sin guardar nada.
  */
 class ScreenCaptureService : Service() {
+
+    private data class CaptureRequest(
+        val region: PixelRect,
+        val overlayWidth: Int,
+        val overlayHeight: Int
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var handlerThread: HandlerThread? = null
     private var captureHandler: Handler? = null
+
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
-    private val frameHandled = AtomicBoolean(false)
+    private var currentWidth = 0
+    private var currentHeight = 0
+    private var currentDensity = 0
+
+    private val awaitingCapture = AtomicBoolean(false)
+    private val pendingRequest = AtomicReference<CaptureRequest?>(null)
+    private val timeoutRunnable = Runnable {
+        if (awaitingCapture.compareAndSet(true, false)) {
+            pendingRequest.set(null)
+            CaptureOverlayBus.emit(
+                OverlayResultState.Notice(
+                    title = "Sin imagen capturable",
+                    message = "Esta pantalla puede estar protegida contra capturas o no respondió a tiempo."
+                )
+            )
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
-        handlerThread = HandlerThread("SingleFrameCapture").apply { start() }
+        handlerThread = HandlerThread("CaptureSessionThread").apply { start() }
         captureHandler = Handler(handlerThread!!.looper)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val safeIntent = intent
-        if (safeIntent == null) {
-            stopSelf()
-            return START_NOT_STICKY
+        val safeIntent = intent ?: return START_NOT_STICKY
+
+        when (safeIntent.action) {
+            ACTION_STOP_SESSION -> {
+                stopSession()
+                return START_NOT_STICKY
+            }
+
+            ACTION_CAPTURE_REGION -> {
+                val request = readRequest(safeIntent)
+                if (mediaProjection == null || imageReader == null) {
+                    CaptureOverlayBus.setSessionActive(false)
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                ensureDisplayMatchesCurrentScreen()
+                scheduleOneShotCapture(request)
+                return START_STICKY
+            }
+
+            ACTION_START_SESSION, null -> {
+                val resultCode = safeIntent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+                val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    safeIntent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    safeIntent.getParcelableExtra(EXTRA_RESULT_DATA)
+                }
+
+                if (resultCode != Activity.RESULT_OK || resultData == null) {
+                    stopSession()
+                    return START_NOT_STICKY
+                }
+
+                startAsForeground()
+                val initialized = initializeSession(resultCode, resultData)
+                if (!initialized) {
+                    CaptureOverlayBus.emit(
+                        OverlayResultState.Notice(
+                            title = "Captura no disponible",
+                            message = "El sistema no permitió iniciar la sesión de captura."
+                        )
+                    )
+                    stopSession()
+                    return START_NOT_STICKY
+                }
+
+                val request = readRequest(safeIntent)
+                if (request.region.width > 0 && request.region.height > 0) {
+                    scheduleOneShotCapture(request)
+                }
+                return START_STICKY
+            }
+
+            else -> return START_NOT_STICKY
         }
+    }
 
-        val resultCode = safeIntent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
-        val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            safeIntent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            safeIntent.getParcelableExtra(EXTRA_RESULT_DATA)
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (mediaProjection != null) {
+            ensureDisplayMatchesCurrentScreen()
         }
-
-        if (resultCode != Activity.RESULT_OK || resultData == null) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
-        val region = PixelRect(
-            left = safeIntent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_LEFT, 0),
-            top = safeIntent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_TOP, 0),
-            right = safeIntent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_RIGHT, 0),
-            bottom = safeIntent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_BOTTOM, 0)
-        )
-        val overlayW = safeIntent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_OVERLAY_WIDTH, 0)
-        val overlayH = safeIntent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_OVERLAY_HEIGHT, 0)
-
-        startAsForeground()
-        CaptureOverlayBus.emit(OverlayResultState.Processing)
-
-        try {
-            startSingleFrameCapture(resultCode, resultData, region, overlayW, overlayH)
-        } catch (exception: Exception) {
-            CaptureOverlayBus.emit(
-                OverlayResultState.Notice(
-                    title = "No se pudo capturar",
-                    message = exception.localizedMessage ?: "Error al iniciar la captura de pantalla."
-                )
-            )
-            finishAndStop()
-        }
-
-        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         releaseCaptureResources()
+        CaptureOverlayBus.setSessionActive(false)
         handlerThread?.quitSafely()
         handlerThread = null
         captureHandler = null
@@ -118,118 +168,52 @@ class ScreenCaptureService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun startSingleFrameCapture(
-        resultCode: Int,
-        resultData: Intent,
-        region: PixelRect,
-        overlayW: Int,
-        overlayH: Int
-    ) {
-        val handler = captureHandler ?: run {
-            finishAndStop()
-            return
-        }
+    private fun readRequest(intent: Intent): CaptureRequest {
+        val region = PixelRect(
+            left = intent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_LEFT, 0),
+            top = intent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_TOP, 0),
+            right = intent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_RIGHT, 0),
+            bottom = intent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_BOTTOM, 0)
+        )
+        val overlayW = intent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_OVERLAY_WIDTH, 0)
+        val overlayH = intent.getIntExtra(ScreenCapturePermissionActivity.EXTRA_OVERLAY_HEIGHT, 0)
+        return CaptureRequest(region = region, overlayWidth = overlayW, overlayHeight = overlayH)
+    }
+
+    private fun initializeSession(resultCode: Int, resultData: Intent): Boolean {
+        val handler = captureHandler ?: return false
+        releaseCaptureResources()
 
         val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val projection = projectionManager.getMediaProjection(resultCode, resultData)
-            ?: run {
-                CaptureOverlayBus.emit(
-                    OverlayResultState.Notice(
-                        title = "Captura no disponible",
-                        message = "El sistema no permitió obtener la imagen de pantalla."
-                    )
-                )
-                finishAndStop()
-                return
-            }
+        val projection = try {
+            projectionManager.getMediaProjection(resultCode, resultData)
+        } catch (_: Exception) {
+            null
+        } ?: return false
 
         mediaProjection = projection
         projection.registerCallback(
             object : MediaProjection.Callback() {
                 override fun onStop() {
-                    if (!frameHandled.get()) {
-                        finishAndStop()
-                    }
+                    CaptureOverlayBus.setSessionActive(false)
+                    releaseCaptureResources()
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
                 }
             },
             handler
         )
 
         val (width, height, densityDpi) = realScreenMetrics()
-        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        currentWidth = width
+        currentHeight = height
+        currentDensity = densityDpi
+
+        val reader = createConfiguredImageReader(width, height, handler)
         imageReader = reader
 
-        // Timeout de seguridad si ninguna imagen llega (p. ej. FLAG_SECURE o pantalla apagada)
-        handler.postDelayed(
-            {
-                if (frameHandled.compareAndSet(false, true)) {
-                    CaptureOverlayBus.emit(
-                        OverlayResultState.Notice(
-                            title = "Sin imagen capturable",
-                            message = "Esta pantalla puede estar protegida contra capturas."
-                        )
-                    )
-                    finishAndStop()
-                }
-            },
-            CAPTURE_TIMEOUT_MS
-        )
-
-        reader.setOnImageAvailableListener(
-            { availableReader ->
-                val image = availableReader.acquireLatestImage() ?: return@setOnImageAvailableListener
-                if (!frameHandled.compareAndSet(false, true)) {
-                    image.close()
-                    return@setOnImageAvailableListener
-                }
-
-                val fullBitmap = try {
-                    imageToBitmap(image, width, height)
-                } finally {
-                    image.close()
-                    releaseCaptureResources()
-                }
-
-                if (fullBitmap == null) {
-                    CaptureOverlayBus.emit(
-                        OverlayResultState.Notice(
-                            title = "Error de captura",
-                            message = "No se pudo procesar la imagen seleccionada."
-                        )
-                    )
-                    finishAndStop()
-                    return@setOnImageAvailableListener
-                }
-
-                val cropRect = ScreenRegionCropper.mapToBitmap(
-                    rect = region,
-                    overlayWidthPx = overlayW.takeIf { it > 0 } ?: fullBitmap.width,
-                    overlayHeightPx = overlayH.takeIf { it > 0 } ?: fullBitmap.height,
-                    bitmapWidthPx = fullBitmap.width,
-                    bitmapHeightPx = fullBitmap.height
-                )
-
-                val croppedBitmap = try {
-                    Bitmap.createBitmap(
-                        fullBitmap,
-                        cropRect.left,
-                        cropRect.top,
-                        cropRect.width,
-                        cropRect.height
-                    )
-                } finally {
-                    fullBitmap.recycle()
-                }
-
-                scope.launch {
-                    processCroppedBitmap(croppedBitmap)
-                }
-            },
-            handler
-        )
-
         virtualDisplay = projection.createVirtualDisplay(
-            "TraductorFlotanteSingleCapture",
+            "TraductorFlotanteSession",
             width,
             height,
             densityDpi,
@@ -238,6 +222,106 @@ class ScreenCaptureService : Service() {
             null,
             handler
         )
+
+        CaptureOverlayBus.setSessionActive(true)
+        return true
+    }
+
+    private fun ensureDisplayMatchesCurrentScreen() {
+        val handler = captureHandler ?: return
+        val display = virtualDisplay ?: return
+        val (width, height, densityDpi) = realScreenMetrics()
+        if (width == currentWidth && height == currentHeight && densityDpi == currentDensity) {
+            return
+        }
+
+        currentWidth = width
+        currentHeight = height
+        currentDensity = densityDpi
+
+        val oldReader = imageReader
+        val newReader = createConfiguredImageReader(width, height, handler)
+        imageReader = newReader
+        display.resize(width, height, densityDpi)
+        display.surface = newReader.surface
+        runCatching { oldReader?.close() }
+    }
+
+    private fun createConfiguredImageReader(
+        width: Int,
+        height: Int,
+        handler: Handler
+    ): ImageReader {
+        return ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2).apply {
+            setOnImageAvailableListener(
+                { availableReader ->
+                    val image = availableReader.acquireLatestImage() ?: return@setOnImageAvailableListener
+                    if (!awaitingCapture.get()) {
+                        // Sin solicitud activa: descartamos al instante (cero copia, cero OCR)
+                        image.close()
+                        return@setOnImageAvailableListener
+                    }
+
+                    val request = pendingRequest.getAndSet(null)
+                    if (request == null || !awaitingCapture.compareAndSet(true, false)) {
+                        image.close()
+                        return@setOnImageAvailableListener
+                    }
+
+                    handler.removeCallbacks(timeoutRunnable)
+
+                    val fullBitmap = try {
+                        imageToBitmap(image, currentWidth, currentHeight)
+                    } finally {
+                        image.close()
+                    }
+
+                    if (fullBitmap == null) {
+                        CaptureOverlayBus.emit(
+                            OverlayResultState.Notice(
+                                title = "Error de captura",
+                                message = "No se pudo procesar la imagen seleccionada."
+                            )
+                        )
+                        return@setOnImageAvailableListener
+                    }
+
+                    val cropRect = ScreenRegionCropper.mapToBitmap(
+                        rect = request.region,
+                        overlayWidthPx = request.overlayWidth.takeIf { it > 0 } ?: fullBitmap.width,
+                        overlayHeightPx = request.overlayHeight.takeIf { it > 0 } ?: fullBitmap.height,
+                        bitmapWidthPx = fullBitmap.width,
+                        bitmapHeightPx = fullBitmap.height
+                    )
+
+                    val croppedBitmap = try {
+                        Bitmap.createBitmap(
+                            fullBitmap,
+                            cropRect.left,
+                            cropRect.top,
+                            cropRect.width,
+                            cropRect.height
+                        )
+                    } finally {
+                        fullBitmap.recycle()
+                    }
+
+                    scope.launch {
+                        processCroppedBitmap(croppedBitmap)
+                    }
+                },
+                handler
+            )
+        }
+    }
+
+    private fun scheduleOneShotCapture(request: CaptureRequest) {
+        val handler = captureHandler ?: return
+        CaptureOverlayBus.emit(OverlayResultState.Processing)
+        pendingRequest.set(request)
+        awaitingCapture.set(true)
+        handler.removeCallbacks(timeoutRunnable)
+        handler.postDelayed(timeoutRunnable, CAPTURE_TIMEOUT_MS)
     }
 
     private suspend fun processCroppedBitmap(croppedBitmap: Bitmap) {
@@ -263,7 +347,6 @@ class ScreenCaptureService : Service() {
                     }
                 )
             )
-            finishAndStop()
             return
         }
 
@@ -272,13 +355,12 @@ class ScreenCaptureService : Service() {
                 OverlayResultState.Notice(
                     title = if (es) "Sin texto detectado" else "No text found",
                     message = if (es) {
-                        "No se encontró texto legible en el área marcada. Intenta seleccionar más cerca del texto."
+                        "No se encontró texto legible en el área marcada. Intenta ajustar el recuadro."
                     } else {
-                        "No readable text found in the selected area. Try selecting closer to the text."
+                        "No readable text found in the selected area. Try adjusting the box."
                     }
                 )
             )
-            finishAndStop()
             return
         }
 
@@ -290,7 +372,6 @@ class ScreenCaptureService : Service() {
                     originalText = extractedText
                 )
             )
-            finishAndStop()
             return
         }
 
@@ -367,11 +448,9 @@ class ScreenCaptureService : Service() {
                 )
             }
         }
-
-        finishAndStop()
     }
 
-    private fun imageToBitmap(image: android.media.Image, width: Int, height: Int): Bitmap? {
+    private fun imageToBitmap(image: Image, width: Int, height: Int): Bitmap? {
         return try {
             val plane = image.planes[0]
             val buffer = plane.buffer
@@ -405,6 +484,9 @@ class ScreenCaptureService : Service() {
     }
 
     private fun releaseCaptureResources() {
+        awaitingCapture.set(false)
+        pendingRequest.set(null)
+        captureHandler?.removeCallbacks(timeoutRunnable)
         runCatching { virtualDisplay?.release() }
         virtualDisplay = null
         runCatching { imageReader?.close() }
@@ -413,8 +495,9 @@ class ScreenCaptureService : Service() {
         mediaProjection = null
     }
 
-    private fun finishAndStop() {
+    private fun stopSession() {
         releaseCaptureResources()
+        CaptureOverlayBus.setSessionActive(false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -435,10 +518,10 @@ class ScreenCaptureService : Service() {
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Captura puntual de texto",
+            "Sesión de captura OCR",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Notificación breve al leer una región de pantalla seleccionada."
+            description = "Mantiene lista la captura bajo demanda para traducir texto en pantalla."
             setShowBadge(false)
         }
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -446,19 +529,60 @@ class ScreenCaptureService : Service() {
     }
 
     private fun buildNotification(): Notification {
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, ScreenCaptureService::class.java).apply {
+                action = ACTION_STOP_SESSION
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Traductor Flotante")
-            .setContentText("Leyendo la región seleccionada…")
+            .setContentText("Sesión de lectura lista (solo cuando seleccionas texto)")
             .setOngoing(true)
+            .addAction(0, "Detener sesión", stopPendingIntent)
             .build()
     }
 
     companion object {
+        const val ACTION_START_SESSION = "com.traductorflotante.action.START_CAPTURE_SESSION"
+        const val ACTION_CAPTURE_REGION = "com.traductorflotante.action.CAPTURE_REGION"
+        const val ACTION_STOP_SESSION = "com.traductorflotante.action.STOP_CAPTURE_SESSION"
+
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
+
         private const val CHANNEL_ID = "traductor_flotante_capture"
         private const val NOTIFICATION_ID = 1002
         private const val CAPTURE_TIMEOUT_MS = 4_000L
+
+        fun requestRegionCapture(
+            context: Context,
+            rect: PixelRect,
+            overlayWidth: Int,
+            overlayHeight: Int
+        ) {
+            val intent = Intent(context, ScreenCaptureService::class.java).apply {
+                action = ACTION_CAPTURE_REGION
+                putExtra(ScreenCapturePermissionActivity.EXTRA_LEFT, rect.left)
+                putExtra(ScreenCapturePermissionActivity.EXTRA_TOP, rect.top)
+                putExtra(ScreenCapturePermissionActivity.EXTRA_RIGHT, rect.right)
+                putExtra(ScreenCapturePermissionActivity.EXTRA_BOTTOM, rect.bottom)
+                putExtra(ScreenCapturePermissionActivity.EXTRA_OVERLAY_WIDTH, overlayWidth)
+                putExtra(ScreenCapturePermissionActivity.EXTRA_OVERLAY_HEIGHT, overlayHeight)
+            }
+            context.startService(intent)
+        }
+
+        fun stopActiveSession(context: Context) {
+            val intent = Intent(context, ScreenCaptureService::class.java).apply {
+                action = ACTION_STOP_SESSION
+            }
+            context.stopService(intent)
+            CaptureOverlayBus.setSessionActive(false)
+        }
     }
 }

@@ -90,5 +90,18 @@ class LanguagePolicyTest {
         assertEquals(LanguageMode.BOTH, LanguageMode.fromKey("both"))
         assertEquals(LanguageMode.ENGLISH_ONLY, LanguageMode.fromKey("en_only"))
         assertEquals(LanguageMode.BOTH, LanguageMode.fromKey("unknown"))
+
+        assertEquals(
+            com.traductorflotante.core.model.CaptureMode.FULL_SCREEN,
+            com.traductorflotante.core.model.CaptureMode.fromKey("full_screen")
+        )
+        assertEquals(
+            com.traductorflotante.core.model.CaptureMode.SINGLE_APP,
+            com.traductorflotante.core.model.CaptureMode.fromKey("single_app")
+        )
+        assertEquals(
+            com.traductorflotante.core.model.CaptureMode.UNSET,
+            com.traductorflotante.core.model.CaptureMode.fromKey(null)
+        )
     }
 }

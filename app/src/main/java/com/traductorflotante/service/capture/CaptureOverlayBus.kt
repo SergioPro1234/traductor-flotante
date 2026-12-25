@@ -27,12 +27,16 @@ sealed interface OverlayResultState {
 }
 
 /**
- * Canal interno en memoria (no usa Broadcast ni almacenamiento) para comunicar
- * [ScreenCaptureService] con [com.traductorflotante.service.overlay.FloatingBubbleService].
+ * Canal interno en memoria para comunicar [ScreenCaptureService] con
+ * [com.traductorflotante.service.overlay.FloatingBubbleService] y observar si
+ * existe una sesión activa y reutilizable de MediaProjection.
  */
 object CaptureOverlayBus {
     private val _state = MutableStateFlow<OverlayResultState?>(null)
     val state: StateFlow<OverlayResultState?> = _state.asStateFlow()
+
+    private val _isSessionActive = MutableStateFlow(false)
+    val isSessionActive: StateFlow<Boolean> = _isSessionActive.asStateFlow()
 
     fun emit(newState: OverlayResultState?) {
         _state.value = newState
@@ -40,5 +44,9 @@ object CaptureOverlayBus {
 
     fun clear() {
         _state.value = null
+    }
+
+    fun setSessionActive(active: Boolean) {
+        _isSessionActive.value = active
     }
 }

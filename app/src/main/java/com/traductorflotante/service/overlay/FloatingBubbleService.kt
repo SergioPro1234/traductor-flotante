@@ -18,8 +18,11 @@ import com.traductorflotante.MainActivity
 import com.traductorflotante.R
 import com.traductorflotante.TraductorApp
 import com.traductorflotante.core.model.AppLanguage
+import com.traductorflotante.core.model.CaptureMode
+import com.traductorflotante.data.capture.PixelRect
 import com.traductorflotante.service.capture.CaptureOverlayBus
 import com.traductorflotante.service.capture.ScreenCapturePermissionActivity
+import com.traductorflotante.service.capture.ScreenCaptureService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,8 +32,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Servicio persistente en primer plano que mantiene activa la burbuja flotante
- * sobre otras aplicaciones y coordina la selección rectangular y la tarjeta flotante
- * de resultados sin abrir MainActivity.
+ * sobre otras aplicaciones y coordina la selección rectangular, la reutilización
+ * de la sesión MediaProjection y la tarjeta flotante de resultados.
  */
 class FloatingBubbleService : Service() {
 
@@ -40,8 +43,11 @@ class FloatingBubbleService : Service() {
     private lateinit var viewManager: BubbleViewManager
     private lateinit var selectionOverlay: RegionSelectionOverlay
     private lateinit var resultCard: FloatingResultCard
+    private lateinit var modePrompt: FloatingCaptureModePrompt
 
     private var primaryLanguage: AppLanguage = AppLanguage.SPANISH
+    private var captureMode: CaptureMode = CaptureMode.UNSET
+    private var pendingSelection: Triple<PixelRect, Int, Int>? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -54,19 +60,39 @@ class FloatingBubbleService : Service() {
             onDisableBubble = { disableAndStop() }
         )
 
+        modePrompt = FloatingCaptureModePrompt(
+            context = this,
+            windowManager = windowManager,
+            onModeSelected = { selectedMode ->
+                captureMode = selectedMode
+                val repo = (application as TraductorApp).container.preferencesRepository
+                serviceScope.launch {
+                    repo.updateCaptureMode(selectedMode)
+                }
+                pendingSelection?.let { (rect, w, h) ->
+                    pendingSelection = null
+                    ScreenCapturePermissionActivity.launch(
+                        context = this,
+                        rect = rect,
+                        overlayWidth = w,
+                        overlayHeight = h,
+                        captureMode = selectedMode
+                    )
+                }
+            },
+            onCancel = {
+                pendingSelection = null
+                viewManager.setBubbleVisible(true)
+            }
+        )
+
         selectionOverlay = RegionSelectionOverlay(
             context = this,
             windowManager = windowManager,
-            onRegionSelected = { rect, overlayW, overlayH ->
-                // Breve espera para asegurar que la capa de selección ya no esté visible al capturar
+            onRegionSelected = { rect, screenW, screenH ->
                 mainHandler.postDelayed(
                     {
-                        ScreenCapturePermissionActivity.launch(
-                            context = this,
-                            rect = rect,
-                            overlayWidth = overlayW,
-                            overlayHeight = overlayH
-                        )
+                        handleRegionSelected(rect, screenW, screenH)
                     },
                     160L
                 )
@@ -130,6 +156,7 @@ class FloatingBubbleService : Service() {
     override fun onDestroy() {
         BubbleOverlayController.setRunning(false)
         CaptureOverlayBus.clear()
+        modePrompt.hide()
         selectionOverlay.hide()
         resultCard.hide()
         viewManager.hideBubble()
@@ -140,7 +167,36 @@ class FloatingBubbleService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun handleRegionSelected(rect: PixelRect, screenW: Int, screenH: Int) {
+        if (CaptureOverlayBus.isSessionActive.value) {
+            // Reutilizar la sesión activa de MediaProjection sin volver a pedir permiso
+            ScreenCaptureService.requestRegionCapture(
+                context = this,
+                rect = rect,
+                overlayWidth = screenW,
+                overlayHeight = screenH
+            )
+            return
+        }
+
+        if (captureMode == CaptureMode.UNSET) {
+            // Preguntar UNA sola vez y guardar en DataStore
+            pendingSelection = Triple(rect, screenW, screenH)
+            modePrompt.show(primaryLanguage)
+            return
+        }
+
+        ScreenCapturePermissionActivity.launch(
+            context = this,
+            rect = rect,
+            overlayWidth = screenW,
+            overlayHeight = screenH,
+            captureMode = captureMode
+        )
+    }
+
     private fun startRegionSelection() {
+        modePrompt.hide()
         resultCard.hide()
         viewManager.hidePanel()
         viewManager.setBubbleVisible(false)
@@ -152,6 +208,7 @@ class FloatingBubbleService : Service() {
         serviceScope.launch {
             repo.preferencesFlow.collect { prefs ->
                 primaryLanguage = prefs.primaryLanguage
+                captureMode = prefs.captureMode
                 viewManager.updatePreferences(prefs)
                 if (BubbleOverlayController.isRunning.value) {
                     val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -168,6 +225,7 @@ class FloatingBubbleService : Service() {
                     resultCard.hide()
                 } else {
                     selectionOverlay.hide()
+                    modePrompt.hide()
                     viewManager.hidePanel()
                     viewManager.setBubbleVisible(false)
                     resultCard.show(resultState, primaryLanguage)
@@ -192,7 +250,9 @@ class FloatingBubbleService : Service() {
     private fun disableAndStop() {
         val repo = (application as TraductorApp).container.preferencesRepository
         BubbleOverlayController.setRunning(false)
+        ScreenCaptureService.stopActiveSession(this)
         CaptureOverlayBus.clear()
+        modePrompt.hide()
         selectionOverlay.hide()
         resultCard.hide()
         viewManager.hideBubble()

@@ -303,9 +303,16 @@ private fun TraductorFlotanteRoot(
                         SettingsScreen(
                             initialPrimaryLanguage = state.preferences.primaryLanguage,
                             initialLanguageMode = state.preferences.languageMode,
+                            initialCaptureMode = state.preferences.captureMode,
                             onBack = { navController.popBackStack() },
-                            onSave = { primary, mode ->
+                            onSave = { primary, mode, newCaptureMode ->
+                                val captureModeChanged = newCaptureMode != state.preferences.captureMode
                                 viewModel.updateLanguageSettings(primary, mode)
+                                if (captureModeChanged) {
+                                    viewModel.updateCaptureMode(newCaptureMode)
+                                    com.traductorflotante.service.capture.ScreenCaptureService
+                                        .stopActiveSession(context)
+                                }
                                 val feedback = copyFor(primary).savedFeedback
                                 navController.popBackStack()
                                 coroutineScope.launch {

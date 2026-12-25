@@ -3,14 +3,18 @@ package com.traductorflotante.service.capture
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import androidx.core.content.ContextCompat
+import com.traductorflotante.core.model.CaptureMode
 import com.traductorflotante.data.capture.PixelRect
 
 /**
- * Actividad transparente sin interfaz que solicita el permiso de captura puntual
- * (MediaProjection) directamente sobre la aplicación actual, sin abrir MainActivity.
+ * Actividad transparente sin interfaz que solicita la autorización del sistema
+ * (MediaProjection) respetando la modalidad elegida por el usuario en DataStore,
+ * sin abrir MainActivity.
  */
 class ScreenCapturePermissionActivity : Activity() {
 
@@ -31,9 +35,21 @@ class ScreenCapturePermissionActivity : Activity() {
         overlayWidth = intent.getIntExtra(EXTRA_OVERLAY_WIDTH, 0)
         overlayHeight = intent.getIntExtra(EXTRA_OVERLAY_HEIGHT, 0)
 
+        val mode = CaptureMode.fromKey(intent.getStringExtra(EXTRA_CAPTURE_MODE))
         val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+
+        val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val config = when (mode) {
+                CaptureMode.FULL_SCREEN -> MediaProjectionConfig.createConfigForDefaultDisplay()
+                CaptureMode.SINGLE_APP, CaptureMode.UNSET -> MediaProjectionConfig.createConfigForUserChoice()
+            }
+            projectionManager.createScreenCaptureIntent(config)
+        } else {
+            projectionManager.createScreenCaptureIntent()
+        }
+
         @Suppress("DEPRECATION")
-        startActivityForResult(projectionManager.createScreenCaptureIntent(), REQUEST_CODE_CAPTURE)
+        startActivityForResult(captureIntent, REQUEST_CODE_CAPTURE)
     }
 
     @Deprecated("Deprecated in Java")
@@ -42,6 +58,7 @@ class ScreenCapturePermissionActivity : Activity() {
         if (requestCode == REQUEST_CODE_CAPTURE) {
             if (resultCode == RESULT_OK && data != null) {
                 val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                    action = ScreenCaptureService.ACTION_START_SESSION
                     putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
                     putExtra(EXTRA_LEFT, left)
@@ -74,12 +91,14 @@ class ScreenCapturePermissionActivity : Activity() {
         const val EXTRA_BOTTOM = "extra_bottom"
         const val EXTRA_OVERLAY_WIDTH = "extra_overlay_width"
         const val EXTRA_OVERLAY_HEIGHT = "extra_overlay_height"
+        const val EXTRA_CAPTURE_MODE = "extra_capture_mode"
 
         fun launch(
             context: Context,
             rect: PixelRect,
             overlayWidth: Int,
-            overlayHeight: Int
+            overlayHeight: Int,
+            captureMode: CaptureMode
         ) {
             val intent = Intent(context, ScreenCapturePermissionActivity::class.java).apply {
                 addFlags(
@@ -93,6 +112,7 @@ class ScreenCapturePermissionActivity : Activity() {
                 putExtra(EXTRA_BOTTOM, rect.bottom)
                 putExtra(EXTRA_OVERLAY_WIDTH, overlayWidth)
                 putExtra(EXTRA_OVERLAY_HEIGHT, overlayHeight)
+                putExtra(EXTRA_CAPTURE_MODE, captureMode.key)
             }
             context.startActivity(intent)
         }

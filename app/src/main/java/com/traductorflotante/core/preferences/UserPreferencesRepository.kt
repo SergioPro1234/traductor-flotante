@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.traductorflotante.core.model.AppLanguage
+import com.traductorflotante.core.model.CaptureMode
 import com.traductorflotante.core.model.LanguageMode
 import com.traductorflotante.core.model.UserPreferences
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +34,8 @@ interface UserPreferencesRepository {
     suspend fun updateLanguageMode(mode: LanguageMode)
 
     suspend fun setBubbleEnabled(enabled: Boolean)
+
+    suspend fun updateCaptureMode(mode: CaptureMode)
 }
 
 class DataStoreUserPreferencesRepository(
@@ -54,7 +57,8 @@ class DataStoreUserPreferencesRepository(
                 onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
                 primaryLanguage = AppLanguage.fromCode(prefs[Keys.PRIMARY_LANGUAGE]),
                 languageMode = LanguageMode.fromKey(prefs[Keys.LANGUAGE_MODE]),
-                bubbleEnabled = prefs[Keys.BUBBLE_ENABLED] ?: false
+                bubbleEnabled = prefs[Keys.BUBBLE_ENABLED] ?: false,
+                captureMode = CaptureMode.fromKey(prefs[Keys.CAPTURE_MODE])
             )
         }
 
@@ -87,10 +91,17 @@ class DataStoreUserPreferencesRepository(
         }
     }
 
+    override suspend fun updateCaptureMode(mode: CaptureMode) {
+        dataStore.edit { prefs ->
+            prefs[Keys.CAPTURE_MODE] = mode.key
+        }
+    }
+
     private object Keys {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val PRIMARY_LANGUAGE = stringPreferencesKey("primary_language")
         val LANGUAGE_MODE = stringPreferencesKey("language_mode")
         val BUBBLE_ENABLED = booleanPreferencesKey("bubble_enabled")
+        val CAPTURE_MODE = stringPreferencesKey("capture_mode")
     }
 }

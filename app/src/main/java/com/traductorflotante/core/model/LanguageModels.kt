@@ -29,13 +29,28 @@ enum class LanguageMode(val key: String) {
 }
 
 /**
+ * Modalidad de autorización de captura preferida por el usuario.
+ */
+enum class CaptureMode(val key: String) {
+    UNSET("unset"),
+    FULL_SCREEN("full_screen"),
+    SINGLE_APP("single_app");
+
+    companion object {
+        fun fromKey(key: String?): CaptureMode =
+            entries.firstOrNull { it.key == key } ?: UNSET
+    }
+}
+
+/**
  * Preferencias persistidas localmente en DataStore.
  */
 data class UserPreferences(
     val onboardingCompleted: Boolean = false,
     val primaryLanguage: AppLanguage = AppLanguage.SPANISH,
     val languageMode: LanguageMode = LanguageMode.BOTH,
-    val bubbleEnabled: Boolean = false
+    val bubbleEnabled: Boolean = false,
+    val captureMode: CaptureMode = CaptureMode.UNSET
 )
 
 enum class PermissionKind {

@@ -11,6 +11,8 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.util.DisplayMetrics
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -24,14 +26,14 @@ import com.traductorflotante.data.capture.PixelRect
 import com.traductorflotante.data.capture.ScreenRegionCropper
 
 /**
- * Superposición temporal de pantalla completa que permite al usuario dibujar
- * un rectángulo con el dedo sobre la aplicación actual. Se cierra inmediatamente
- * al soltar el dedo para no aparecer dentro de la captura.
+ * Superposición temporal de pantalla completa (borde a borde, incluyendo cutout y barras)
+ * que usa coordenadas absolutas de pantalla (rawX/rawY) para que el recorte coincida
+ * exactamente con el texto seleccionado — tanto arriba como en el último mensaje abajo.
  */
 class RegionSelectionOverlay(
     private val context: Context,
     private val windowManager: WindowManager,
-    private val onRegionSelected: (rect: PixelRect, overlayWidth: Int, overlayHeight: Int) -> Unit,
+    private val onRegionSelected: (rect: PixelRect, screenWidth: Int, screenHeight: Int) -> Unit,
     private val onCancelled: () -> Unit
 ) {
     private var rootView: FrameLayout? = null
@@ -40,14 +42,17 @@ class RegionSelectionOverlay(
     fun show(language: AppLanguage) {
         if (rootView != null) return
         val es = language == AppLanguage.SPANISH
+        val (realW, realH) = realScreenSize()
 
         val container = FrameLayout(context)
         val selectionCanvas = SelectionCanvasView(
             context = context,
-            minSidePx = dp(24),
-            onSelected = { rect, w, h ->
+            realScreenWidth = realW,
+            realScreenHeight = realH,
+            minSidePx = dp(16),
+            onSelected = { rect ->
                 hide()
-                onRegionSelected(rect, w, h)
+                onRegionSelected(rect, realW, realH)
             }
         )
         container.addView(
@@ -58,7 +63,6 @@ class RegionSelectionOverlay(
             )
         )
 
-        // Barra superior con instrucción clara y botón Cancelar
         val topBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -73,11 +77,7 @@ class RegionSelectionOverlay(
 
         topBar.addView(
             TextView(context).apply {
-                text = if (es) {
-                    "Arrastra para marcar el texto"
-                } else {
-                    "Drag to select text area"
-                }
+                text = if (es) "Marca el área de texto" else "Drag over text area"
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -109,19 +109,27 @@ class RegionSelectionOverlay(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply {
-            topMargin = dp(48)
+            topMargin = dp(44)
         }
         container.addView(topBar, topParams)
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
+            realW,
+            realH,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        )
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
 
         rootView = container
         windowManager.addView(container, params)
@@ -138,6 +146,13 @@ class RegionSelectionOverlay(
         rootView = null
     }
 
+    private fun realScreenSize(): Pair<Int, Int> {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        return metrics.widthPixels to metrics.heightPixels
+    }
+
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
@@ -148,15 +163,18 @@ class RegionSelectionOverlay(
 
 private class SelectionCanvasView(
     context: Context,
+    private val realScreenWidth: Int,
+    private val realScreenHeight: Int,
     private val minSidePx: Int,
-    private val onSelected: (rect: PixelRect, overlayWidth: Int, overlayHeight: Int) -> Unit
+    private val onSelected: (rect: PixelRect) -> Unit
 ) : View(context) {
 
-    private var startX = 0f
-    private var startY = 0f
-    private var currentX = 0f
-    private var currentY = 0f
+    private var startRawX = 0f
+    private var startRawY = 0f
+    private var currentRawX = 0f
+    private var currentRawY = 0f
     private var isDragging = false
+    private val viewLocation = IntArray(2)
 
     private val dimPaint = Paint().apply {
         color = Color.parseColor("#660F172A")
@@ -184,8 +202,22 @@ private class SelectionCanvasView(
         super.onDraw(canvas)
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), dimPaint)
         if (isDragging) {
-            val rect = ScreenRegionCropper.normalize(startX, startY, currentX, currentY)
-            drawRect.set(rect.left.toFloat(), rect.top.toFloat(), rect.right.toFloat(), rect.bottom.toFloat())
+            getLocationOnScreen(viewLocation)
+            val rawRect = ScreenRegionCropper.normalizeClamped(
+                startRawX = startRawX,
+                startRawY = startRawY,
+                endRawX = currentRawX,
+                endRawY = currentRawY,
+                screenWidthPx = realScreenWidth,
+                screenHeightPx = realScreenHeight
+            )
+            // Traducir a coordenadas locales solo para dibujar exactamente bajo el dedo
+            drawRect.set(
+                (rawRect.left - viewLocation[0]).toFloat(),
+                (rawRect.top - viewLocation[1]).toFloat(),
+                (rawRect.right - viewLocation[0]).toFloat(),
+                (rawRect.bottom - viewLocation[1]).toFloat()
+            )
             canvas.drawRoundRect(drawRect, 14f, 14f, clearPaint)
             canvas.drawRoundRect(drawRect, 14f, 14f, borderPaint)
         }
@@ -195,30 +227,37 @@ private class SelectionCanvasView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                startX = event.x
-                startY = event.y
-                currentX = event.x
-                currentY = event.y
+                startRawX = event.rawX
+                startRawY = event.rawY
+                currentRawX = event.rawX
+                currentRawY = event.rawY
                 isDragging = true
                 invalidate()
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
-                currentX = event.x
-                currentY = event.y
+                currentRawX = event.rawX
+                currentRawY = event.rawY
                 invalidate()
                 return true
             }
 
             MotionEvent.ACTION_UP -> {
-                currentX = event.x
-                currentY = event.y
-                val rect = ScreenRegionCropper.normalize(startX, startY, currentX, currentY)
+                currentRawX = event.rawX
+                currentRawY = event.rawY
+                val rect = ScreenRegionCropper.normalizeClamped(
+                    startRawX = startRawX,
+                    startRawY = startRawY,
+                    endRawX = currentRawX,
+                    endRawY = currentRawY,
+                    screenWidthPx = realScreenWidth,
+                    screenHeightPx = realScreenHeight
+                )
                 isDragging = false
                 invalidate()
                 if (ScreenRegionCropper.isValidSelection(rect, minSidePx)) {
-                    onSelected(rect, width, height)
+                    onSelected(rect)
                 }
                 return true
             }

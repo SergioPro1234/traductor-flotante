@@ -21,10 +21,57 @@ class ScreenRegionCropperTest {
     }
 
     @Test
+    fun normalizeClamped_topMessage_doesNotDriftDownward() {
+        val screenW = 1224
+        val screenH = 2700
+        val topMessage = ScreenRegionCropper.normalizeClamped(
+            startRawX = 60f,
+            startRawY = 180f,
+            endRawX = 950f,
+            endRawY = 310f,
+            screenWidthPx = screenW,
+            screenHeightPx = screenH
+        )
+        val mapped = ScreenRegionCropper.mapToBitmap(topMessage, screenW, screenH, screenW, screenH)
+        assertEquals(PixelRect(60, 180, 950, 310), mapped)
+    }
+
+    @Test
+    fun normalizeClamped_bottomLastMessage_clampsCleanlyToScreenEdge() {
+        val screenW = 1224
+        val screenH = 2700
+        val lastMessage = ScreenRegionCropper.normalizeClamped(
+            startRawX = 40f,
+            startRawY = 2460f,
+            endRawX = 1260f,
+            endRawY = 2750f,
+            screenWidthPx = screenW,
+            screenHeightPx = screenH
+        )
+        val mapped = ScreenRegionCropper.mapToBitmap(lastMessage, screenW, screenH, screenW, screenH)
+        assertEquals(PixelRect(40, 2460, 1224, 2700), mapped)
+    }
+
+    @Test
+    fun normalizeClamped_leftRightEdgesAndMultiLine() {
+        val screenW = 1224
+        val screenH = 2700
+        val multiLine = ScreenRegionCropper.normalizeClamped(
+            startRawX = -15f,
+            startRawY = 1500f,
+            endRawX = 1240f,
+            endRawY = 980f,
+            screenWidthPx = screenW,
+            screenHeightPx = screenH
+        )
+        assertEquals(PixelRect(0, 980, 1224, 1500), multiLine)
+    }
+
+    @Test
     fun isValidSelection_rejectsTinyAccidentalTaps() {
-        assertFalse(ScreenRegionCropper.isValidSelection(PixelRect(10, 10, 20, 50), minSidePx = 24))
-        assertFalse(ScreenRegionCropper.isValidSelection(PixelRect(10, 10, 60, 20), minSidePx = 24))
-        assertTrue(ScreenRegionCropper.isValidSelection(PixelRect(10, 10, 100, 80), minSidePx = 24))
+        assertFalse(ScreenRegionCropper.isValidSelection(PixelRect(10, 10, 20, 50), minSidePx = 16))
+        assertFalse(ScreenRegionCropper.isValidSelection(PixelRect(10, 10, 60, 20), minSidePx = 16))
+        assertTrue(ScreenRegionCropper.isValidSelection(PixelRect(10, 10, 100, 80), minSidePx = 16))
     }
 
     @Test

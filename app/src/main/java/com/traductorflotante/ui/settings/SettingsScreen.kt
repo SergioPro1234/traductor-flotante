@@ -12,7 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.traductorflotante.core.model.AppLanguage
+import com.traductorflotante.core.model.CaptureMode
 import com.traductorflotante.core.model.LanguageMode
 import com.traductorflotante.ui.components.ResponsiveContentContainer
 import com.traductorflotante.ui.components.SelectionOptionCard
@@ -38,13 +39,16 @@ import com.traductorflotante.ui.components.copyFor
 fun SettingsScreen(
     initialPrimaryLanguage: AppLanguage,
     initialLanguageMode: LanguageMode,
+    initialCaptureMode: CaptureMode,
     onBack: () -> Unit,
-    onSave: (AppLanguage, LanguageMode) -> Unit,
+    onSave: (AppLanguage, LanguageMode, CaptureMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var primaryLanguage by rememberSaveable { mutableStateOf(initialPrimaryLanguage) }
     var languageMode by rememberSaveable { mutableStateOf(initialLanguageMode) }
+    var captureMode by rememberSaveable { mutableStateOf(initialCaptureMode) }
     val copy = copyFor(primaryLanguage)
+    val es = primaryLanguage == AppLanguage.SPANISH
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -63,7 +67,7 @@ fun SettingsScreen(
                 ) {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.Rounded.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = copy.back
                         )
                     }
@@ -145,10 +149,53 @@ fun SettingsScreen(
                     onClick = { languageMode = LanguageMode.ENGLISH_ONLY }
                 )
 
+                Spacer(modifier = Modifier.height(26.dp))
+
+                Text(
+                    text = if (es) "Modalidad de captura" else "Capture mode",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (es) {
+                        "Cambiar esta opción puede pedir una nueva autorización del sistema."
+                    } else {
+                        "Changing this option may require a new system authorization."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                SelectionOptionCard(
+                    title = if (es) "Toda la pantalla" else "Entire screen",
+                    description = if (es) {
+                        "Ideal para traducir entre distintas apps y juegos sin reiniciar la sesión."
+                    } else {
+                        "Best for translating across apps and games without restarting the session."
+                    },
+                    selected = captureMode == CaptureMode.FULL_SCREEN,
+                    onClick = { captureMode = CaptureMode.FULL_SCREEN }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                SelectionOptionCard(
+                    title = if (es) "Solo una aplicación" else "Single app",
+                    description = if (es) {
+                        "Permite elegir una app concreta en el diálogo del sistema."
+                    } else {
+                        "Lets you pick a specific app in the system dialog."
+                    },
+                    selected = captureMode == CaptureMode.SINGLE_APP,
+                    onClick = { captureMode = CaptureMode.SINGLE_APP }
+                )
+
                 Spacer(modifier = Modifier.height(28.dp))
 
                 Button(
-                    onClick = { onSave(primaryLanguage, languageMode) },
+                    onClick = { onSave(primaryLanguage, languageMode, captureMode) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),

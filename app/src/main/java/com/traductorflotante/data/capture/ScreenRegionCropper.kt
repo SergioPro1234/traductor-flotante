@@ -32,10 +32,36 @@ object ScreenRegionCropper {
         return PixelRect(left = left, top = top, right = right, bottom = bottom)
     }
 
+    /**
+     * Normaliza un rectángulo usando coordenadas absolutas de pantalla (rawX, rawY)
+     * acotadas a [0..screenWidth, 0..screenHeight] para evitar desplazamientos por
+     * barra de estado, notch o barra de navegación.
+     */
+    fun normalizeClamped(
+        startRawX: Float,
+        startRawY: Float,
+        endRawX: Float,
+        endRawY: Float,
+        screenWidthPx: Int,
+        screenHeightPx: Int
+    ): PixelRect {
+        val maxW = screenWidthPx.coerceAtLeast(0).toFloat()
+        val maxH = screenHeightPx.coerceAtLeast(0).toFloat()
+        val sX = startRawX.coerceIn(0f, maxW)
+        val sY = startRawY.coerceIn(0f, maxH)
+        val eX = endRawX.coerceIn(0f, maxW)
+        val eY = endRawY.coerceIn(0f, maxH)
+        return normalize(sX, sY, eX, eY)
+    }
+
     fun isValidSelection(rect: PixelRect, minSidePx: Int): Boolean {
         return rect.width >= minSidePx && rect.height >= minSidePx
     }
 
+    /**
+     * Convierte un rectángulo en coordenadas de pantalla hacia las dimensiones reales
+     * del Bitmap capturado sin añadir margen extra que invada mensajes vecinos.
+     */
     fun mapToBitmap(
         rect: PixelRect,
         overlayWidthPx: Int,

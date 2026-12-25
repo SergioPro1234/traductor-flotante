@@ -68,6 +68,12 @@ class AppViewModel(
         }
     }
 
+    fun updateCaptureMode(captureMode: com.traductorflotante.core.model.CaptureMode) {
+        viewModelScope.launch {
+            preferencesRepository.updateCaptureMode(captureMode)
+        }
+    }
+
     class Factory(
         private val preferencesRepository: UserPreferencesRepository,
         private val permissionStatusChecker: PermissionStatusChecker
