@@ -144,12 +144,12 @@ class TranslationOrchestratorTest {
         val detector = FakeDetector(mapOf("idk bro" to null))
         val orchestrator = TranslationOrchestrator(engine, detector)
 
-        // En Auto intenta traducir y entrega resultado
+        // En Auto intenta traducir y entrega resultado natural sin censura
         val autoOutcome = orchestrator.translateIncoming("idk bro", bothSpanishPrimary)
         assertEquals(
             TranslationOutcome.Translated(
                 originalText = "idk bro",
-                translatedText = "no sé hermano",
+                translatedText = "no sé, hermano",
                 source = AppLanguage.ENGLISH,
                 target = AppLanguage.SPANISH,
                 fromCache = false
@@ -171,7 +171,7 @@ class TranslationOrchestratorTest {
         assertEquals(
             TranslationOutcome.Translated(
                 originalText = "idk bro",
-                translatedText = "no sé hermano",
+                translatedText = "no sé, hermano",
                 source = AppLanguage.ENGLISH,
                 target = AppLanguage.SPANISH,
                 fromCache = false

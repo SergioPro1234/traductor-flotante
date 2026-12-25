@@ -18,7 +18,8 @@ import com.traductorflotante.core.model.UserPreferences
 class TranslationOrchestrator(
     private val engine: TranslationEngine,
     private val detector: LanguageDetector,
-    private val cache: TranslationLruCache = TranslationLruCache()
+    private val cache: TranslationLruCache = TranslationLruCache(),
+    private val slangGlossary: SlangGlossary = SlangGlossary()
 ) {
 
     /**
@@ -157,6 +158,17 @@ class TranslationOrchestrator(
             }
         }
 
+        slangGlossary.matchExactExpression(text, source, target)?.let { naturalTranslation ->
+            cache.put(source, target, text, naturalTranslation)
+            return TranslationOutcome.Translated(
+                originalText = text,
+                translatedText = naturalTranslation,
+                source = source,
+                target = target,
+                fromCache = false
+            )
+        }
+
         if (!engine.isModelDownloaded(source)) {
             return TranslationOutcome.Failure(TranslationError.ModelNotDownloaded(source))
         }
@@ -164,7 +176,9 @@ class TranslationOrchestrator(
             return TranslationOutcome.Failure(TranslationError.ModelNotDownloaded(target))
         }
 
-        return engine.translate(text, source, target).fold(
+        val preparedText = slangGlossary.expandAbbreviations(text, source)
+
+        return engine.translate(preparedText, source, target).fold(
             onSuccess = { translated ->
                 cache.put(source, target, text, translated)
                 if (skipIfUnchanged && translated.trim().equals(text, ignoreCase = true)) {
