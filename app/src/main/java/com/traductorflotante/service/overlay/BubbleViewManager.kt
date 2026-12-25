@@ -24,12 +24,13 @@ import com.traductorflotante.core.model.UserPreferences
 /**
  * Administra la burbuja flotante circular y su panel compacto usando vistas nativas
  * ligeras sobre [WindowManager] para máxima estabilidad en Android 8–15 / HONOR MagicOS.
+ *
+ * Nunca abre MainActivity durante el flujo normal de selección y traducción.
  */
 class BubbleViewManager(
     private val context: Context,
     private val windowManager: WindowManager,
-    private val onOpenTranslator: () -> Unit,
-    private val onOpenHome: () -> Unit,
+    private val onSelectText: () -> Unit,
     private val onDisableBubble: () -> Unit
 ) {
 
@@ -39,7 +40,10 @@ class BubbleViewManager(
     private var panelParams: WindowManager.LayoutParams? = null
 
     private var currentPreferences: UserPreferences = UserPreferences()
-    private val touchSlopPx = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val touchSlopPx = maxOf(
+        ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+        dp(12).toFloat()
+    )
 
     val isBubbleAttached: Boolean get() = bubbleView != null
     val isPanelOpen: Boolean get() = panelView != null
@@ -52,9 +56,16 @@ class BubbleViewManager(
         }
     }
 
+    fun setBubbleVisible(visible: Boolean) {
+        bubbleView?.visibility = if (visible) View.VISIBLE else View.GONE
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     fun showBubble() {
-        if (bubbleView != null) return
+        if (bubbleView != null) {
+            setBubbleVisible(true)
+            return
+        }
 
         val (screenW, screenH) = screenSize()
         val bubbleSize = dp(56)
@@ -170,7 +181,7 @@ class BubbleViewManager(
 
         val (screenW, screenH) = screenSize()
         val panelWidth = dp(248).coerceAtMost(screenW - dp(32))
-        val approxPanelHeight = dp(232)
+        val approxPanelHeight = dp(196)
         val margin = dp(12)
         val bubbleSize = dp(56)
 
@@ -253,7 +264,7 @@ class BubbleViewManager(
     }
 
     private fun createBubbleView(sizePx: Int): View {
-        val container = ImageView(context).apply {
+        return ImageView(context).apply {
             setImageResource(com.traductorflotante.R.drawable.ic_launcher_foreground)
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
@@ -270,7 +281,6 @@ class BubbleViewManager(
             }
             layoutParams = LinearLayout.LayoutParams(sizePx, sizePx)
         }
-        return container
     }
 
     private fun createPanelView(): View {
@@ -283,7 +293,6 @@ class BubbleViewManager(
         val titleColor = if (isDark) Color.parseColor("#F1F5F9") else Color.parseColor("#0F172A")
         val subtitleColor = if (isDark) Color.parseColor("#94A3B8") else Color.parseColor("#475569")
         val primaryBg = Color.parseColor("#0E6BA8")
-        val secondaryBg = if (isDark) Color.parseColor("#1E293B") else Color.parseColor("#EBF0F5")
         val dangerBg = if (isDark) Color.parseColor("#451A1A") else Color.parseColor("#FEE2E2")
         val dangerFg = if (isDark) Color.parseColor("#FCA5A5") else Color.parseColor("#B91C1C")
 
@@ -346,35 +355,21 @@ class BubbleViewManager(
 
         root.addView(spacer(dp(12)))
 
-        // Primary action: Open translator
+        // Primary action: Select text region right over the current app
         root.addView(
             panelButton(
-                label = if (es) "Abrir traductor" else "Open translator",
+                label = if (es) "Seleccionar texto" else "Select text",
                 backgroundColor = primaryBg,
                 textColor = Color.WHITE
             ) {
                 hidePanel()
-                onOpenTranslator()
+                onSelectText()
             }
         )
 
         root.addView(spacer(dp(8)))
 
-        // Secondary action: Open home
-        root.addView(
-            panelButton(
-                label = if (es) "Abrir inicio" else "Open home",
-                backgroundColor = secondaryBg,
-                textColor = titleColor
-            ) {
-                hidePanel()
-                onOpenHome()
-            }
-        )
-
-        root.addView(spacer(dp(8)))
-
-        // Danger action: Disable bubble
+        // Secondary action: Disable bubble
         root.addView(
             panelButton(
                 label = if (es) "Desactivar burbuja" else "Turn off bubble",

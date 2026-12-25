@@ -9,13 +9,17 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import com.traductorflotante.MainActivity
 import com.traductorflotante.R
 import com.traductorflotante.TraductorApp
 import com.traductorflotante.core.model.AppLanguage
+import com.traductorflotante.service.capture.CaptureOverlayBus
+import com.traductorflotante.service.capture.ScreenCapturePermissionActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,27 +29,69 @@ import kotlinx.coroutines.launch
 
 /**
  * Servicio persistente en primer plano que mantiene activa la burbuja flotante
- * sobre otras aplicaciones. Compatible con Android 14/15 (specialUse).
+ * sobre otras aplicaciones y coordina la selección rectangular y la tarjeta flotante
+ * de resultados sin abrir MainActivity.
  */
 class FloatingBubbleService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     private lateinit var viewManager: BubbleViewManager
+    private lateinit var selectionOverlay: RegionSelectionOverlay
+    private lateinit var resultCard: FloatingResultCard
+
     private var primaryLanguage: AppLanguage = AppLanguage.SPANISH
 
     override fun onCreate() {
         super.onCreate()
         val windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+
         viewManager = BubbleViewManager(
             context = this,
             windowManager = windowManager,
-            onOpenTranslator = { openApp(openTranslator = true) },
-            onOpenHome = { openApp(openTranslator = false) },
+            onSelectText = { startRegionSelection() },
             onDisableBubble = { disableAndStop() }
+        )
+
+        selectionOverlay = RegionSelectionOverlay(
+            context = this,
+            windowManager = windowManager,
+            onRegionSelected = { rect, overlayW, overlayH ->
+                // Breve espera para asegurar que la capa de selección ya no esté visible al capturar
+                mainHandler.postDelayed(
+                    {
+                        ScreenCapturePermissionActivity.launch(
+                            context = this,
+                            rect = rect,
+                            overlayWidth = overlayW,
+                            overlayHeight = overlayH
+                        )
+                    },
+                    160L
+                )
+            },
+            onCancelled = {
+                viewManager.setBubbleVisible(true)
+            }
+        )
+
+        resultCard = FloatingResultCard(
+            context = this,
+            windowManager = windowManager,
+            onSelectAnother = {
+                CaptureOverlayBus.clear()
+                startRegionSelection()
+            },
+            onClose = {
+                CaptureOverlayBus.clear()
+                viewManager.setBubbleVisible(true)
+            }
         )
 
         createNotificationChannel()
         observePreferences()
+        observeCaptureResults()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -54,7 +100,6 @@ class FloatingBubbleService : Service() {
             return START_NOT_STICKY
         }
 
-        // Verificar siempre que el permiso de superposición siga activo
         if (!BubbleOverlayController.canDrawOverlays(this)) {
             disableAndStop()
             return START_NOT_STICKY
@@ -76,16 +121,31 @@ class FloatingBubbleService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         viewManager.onConfigurationChanged()
+        if (selectionOverlay.isShowing) {
+            selectionOverlay.hide()
+            viewManager.setBubbleVisible(true)
+        }
     }
 
     override fun onDestroy() {
         BubbleOverlayController.setRunning(false)
+        CaptureOverlayBus.clear()
+        selectionOverlay.hide()
+        resultCard.hide()
         viewManager.hideBubble()
+        mainHandler.removeCallbacksAndMessages(null)
         serviceScope.cancel()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun startRegionSelection() {
+        resultCard.hide()
+        viewManager.hidePanel()
+        viewManager.setBubbleVisible(false)
+        selectionOverlay.show(primaryLanguage)
+    }
 
     private fun observePreferences() {
         val repo = (application as TraductorApp).container.preferencesRepository
@@ -96,6 +156,21 @@ class FloatingBubbleService : Service() {
                 if (BubbleOverlayController.isRunning.value) {
                     val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
                     manager.notify(NOTIFICATION_ID, buildNotification())
+                }
+            }
+        }
+    }
+
+    private fun observeCaptureResults() {
+        serviceScope.launch {
+            CaptureOverlayBus.state.collect { resultState ->
+                if (resultState == null) {
+                    resultCard.hide()
+                } else {
+                    selectionOverlay.hide()
+                    viewManager.hidePanel()
+                    viewManager.setBubbleVisible(false)
+                    resultCard.show(resultState, primaryLanguage)
                 }
             }
         }
@@ -117,6 +192,9 @@ class FloatingBubbleService : Service() {
     private fun disableAndStop() {
         val repo = (application as TraductorApp).container.preferencesRepository
         BubbleOverlayController.setRunning(false)
+        CaptureOverlayBus.clear()
+        selectionOverlay.hide()
+        resultCard.hide()
         viewManager.hideBubble()
         serviceScope.launch {
             runCatching {
@@ -128,16 +206,6 @@ class FloatingBubbleService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
-    }
-
-    private fun openApp(openTranslator: Boolean) {
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(BubbleOverlayController.EXTRA_OPEN_TRANSLATION_DEMO, openTranslator)
-        }
-        startActivity(intent)
     }
 
     private fun createNotificationChannel() {

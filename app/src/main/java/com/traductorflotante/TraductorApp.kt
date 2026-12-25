@@ -5,6 +5,8 @@ import com.traductorflotante.core.cache.TranslationLruCache
 import com.traductorflotante.core.permissions.PermissionStatusChecker
 import com.traductorflotante.core.preferences.DataStoreUserPreferencesRepository
 import com.traductorflotante.core.preferences.UserPreferencesRepository
+import com.traductorflotante.data.ocr.MlKitOcrProcessor
+import com.traductorflotante.data.ocr.OcrProcessor
 import com.traductorflotante.data.translation.MlKitLanguageDetector
 import com.traductorflotante.data.translation.MlKitTranslationEngine
 import com.traductorflotante.data.translation.TranslationOrchestrator
@@ -26,6 +28,9 @@ class AppContainer(application: Application) {
             detector = MlKitLanguageDetector(),
             cache = TranslationLruCache()
         )
+    }
+    val ocrProcessor: OcrProcessor by lazy {
+        MlKitOcrProcessor()
     }
 }
 
