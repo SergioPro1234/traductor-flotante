@@ -75,8 +75,8 @@ object ContextualTextNormalizer {
     // Señales de que una frase tiene base inglesa (permite distinguir Spanglish de español puro)
     private val ENGLISH_STRUCTURE_WORDS = setOf(
         "the", "is", "are", "am", "was", "were", "this", "that", "of", "to",
-        "in", "on", "for", "with", "my", "your", "you", "you're", "ur", "i",
-        "i'm", "love", "like", "have", "here", "there", "app", "best", "friend",
+        "in", "on", "at", "for", "with", "my", "your", "you", "you're", "ur", "i",
+        "i'm", "me", "meet", "love", "like", "have", "here", "there", "app", "best", "friend",
         "always", "support", "idk", "bro", "bruh", "a", "an", "not", "do", "don't",
         "what", "who", "where", "how", "why", "good", "bad", "very", "so"
     )
@@ -126,6 +126,31 @@ object ContextualTextNormalizer {
 
     private val SPANISH_NO_SE_HERMANO = Regex(
         "\\b([Nn]o sé)\\s+(?:hermano|bro)\\b"
+    )
+
+    private val EN_MEET_ME_LITERAL = Regex(
+        "\\b([Mm])eet\\s+me\\b"
+    )
+    private val EN_NICE_TO_MEET = Regex(
+        "\\b(?:nice|pleased|glad|happy|good)\\s+to\\s+meet\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val EN_LETS_MEET = Regex(
+        "\\b(?:let's|lets)\\s+meet\\b(?!\\s+(?:you|him|her|them|your|my))",
+        RegexOption.IGNORE_CASE
+    )
+    private val EN_WE_SHOULD_MEET = Regex(
+        "\\bwe\\s+should\\s+meet\\b(?!\\s+(?:him|her|them|your|my))",
+        RegexOption.IGNORE_CASE
+    )
+    private val ES_MEET_ME_MISTRANSLATION = Regex(
+        "\\b([Nn]os\\s+conoce|[Cc]onóceme|[Mm]e\\s+conoce)\\b"
+    )
+    private val ES_LETS_MEET_MISTRANSLATION = Regex(
+        "\\b([Vv]amos\\s+a\\s+conocer(?:nos)?)\\b"
+    )
+    private val ES_SHOULD_MEET_MISTRANSLATION = Regex(
+        "\\b([Dd]eberíamos)\\s+conocer(?:nos)?\\b"
     )
 
     // Evita "un prueba" si ML Kit asignó masculino a un marcador numérico de sustantivo femenino conocido
@@ -289,6 +314,25 @@ object ContextualTextNormalizer {
                         val initial = if (match.groupValues[1].first().isUpperCase()) "Esta" else "esta"
                         "$initial es ${match.groupValues[2]}"
                     }
+                }
+            }
+        }
+
+        // Corrección contextual para acepciones de "meet" cuando ML Kit elige "conocer" por error
+        if (!EN_NICE_TO_MEET.containsMatchIn(originalText)) {
+            if (EN_MEET_ME_LITERAL.containsMatchIn(originalText)) {
+                output = output.replace(ES_MEET_ME_MISTRANSLATION) { match ->
+                    if (match.value.first().isUpperCase()) "Encuéntrame" else "encuéntrame"
+                }
+            }
+            if (EN_LETS_MEET.containsMatchIn(originalText)) {
+                output = output.replace(ES_LETS_MEET_MISTRANSLATION) { match ->
+                    if (match.value.first().isUpperCase()) "Reunámonos" else "reunámonos"
+                }
+            }
+            if (EN_WE_SHOULD_MEET.containsMatchIn(originalText)) {
+                output = output.replace(ES_SHOULD_MEET_MISTRANSLATION) { match ->
+                    "${match.groupValues[1]} reunirnos"
                 }
             }
         }

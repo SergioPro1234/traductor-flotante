@@ -9,6 +9,7 @@ import com.traductorflotante.data.ocr.MlKitOcrProcessor
 import com.traductorflotante.data.ocr.OcrProcessor
 import com.traductorflotante.data.translation.MlKitLanguageDetector
 import com.traductorflotante.data.translation.MlKitTranslationEngine
+import com.traductorflotante.data.translation.MyMemoryTranslationEngine
 import com.traductorflotante.data.translation.TranslationOrchestrator
 
 /**
@@ -26,7 +27,8 @@ class AppContainer(application: Application) {
         TranslationOrchestrator(
             engine = MlKitTranslationEngine(),
             detector = MlKitLanguageDetector(),
-            cache = TranslationLruCache()
+            cache = TranslationLruCache(),
+            onlineClient = MyMemoryTranslationEngine()
         )
     }
     val ocrProcessor: OcrProcessor by lazy {

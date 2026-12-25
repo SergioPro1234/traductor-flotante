@@ -54,6 +54,7 @@ import com.traductorflotante.theme.StatusGreen
 import com.traductorflotante.theme.StatusGreenContainer
 import com.traductorflotante.theme.StatusSlate
 import com.traductorflotante.theme.StatusSlateContainer
+import com.traductorflotante.core.model.TranslationMode
 import com.traductorflotante.ui.components.ResponsiveContentContainer
 import com.traductorflotante.ui.components.StatusPill
 
@@ -69,6 +70,7 @@ fun TranslationDemoScreen(
     onDirectionChange: (DemoDirection) -> Unit,
     onInputChange: (String) -> Unit,
     onTranslate: () -> Unit,
+    onSelectTranslationMode: (TranslationMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val es = preferences.primaryLanguage == AppLanguage.SPANISH
@@ -209,6 +211,64 @@ fun TranslationDemoScreen(
                 }
 
                 Spacer(modifier = Modifier.height(18.dp))
+
+                if (preferences.translationMode == TranslationMode.UNSET) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp)) {
+                            Text(
+                                text = if (es) {
+                                    "¿Quieres usar traducción online gratuita?"
+                                } else {
+                                    "Use optional free online translation?"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = if (es) {
+                                    "Si la activas, el texto seleccionado se enviará al servicio gratuito MyMemory (5.000 caracteres/día, sin cuenta). Si falla Internet, usa ML Kit offline automáticamente. Puedes cambiarlo cuando quieras en Ajustes."
+                                } else {
+                                    "If enabled, selected text is sent to the free MyMemory service (5,000 chars/day, no account). Falls back to offline ML Kit if unavailable. You can change this anytime in Settings."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onSelectTranslationMode(TranslationMode.OFFLINE) },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text(if (es) "Solo offline" else "Offline only")
+                                }
+                                Button(
+                                    onClick = { onSelectTranslationMode(TranslationMode.ONLINE) },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp),
+                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                                ) {
+                                    Text(if (es) "Activar online" else "Enable online")
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+                }
 
                 // Demo translation section
                 Surface(
@@ -422,11 +482,29 @@ private fun OutcomeCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    StatusPill(
-                        text = "${outcome.source.code.uppercase()} → ${outcome.target.code.uppercase()}",
-                        backgroundColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StatusPill(
+                            text = "${outcome.source.code.uppercase()} → ${outcome.target.code.uppercase()}",
+                            backgroundColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                        if (outcome.usedOnline) {
+                            StatusPill(
+                                text = "Online",
+                                backgroundColor = StatusBlueContainer,
+                                contentColor = StatusBlue
+                            )
+                        } else if (outcome.fellBackToOffline) {
+                            StatusPill(
+                                text = if (isSpanishUi) "Sin conexión → Offline" else "Offline fallback",
+                                backgroundColor = StatusAmberContainer,
+                                contentColor = StatusAmber
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
                         text = outcome.translatedText,

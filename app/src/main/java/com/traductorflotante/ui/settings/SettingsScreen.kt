@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import com.traductorflotante.core.model.AppLanguage
 import com.traductorflotante.core.model.CaptureMode
 import com.traductorflotante.core.model.LanguageMode
+import com.traductorflotante.core.model.TranslationMode
 import com.traductorflotante.ui.components.ResponsiveContentContainer
 import com.traductorflotante.ui.components.SelectionOptionCard
 import com.traductorflotante.ui.components.copyFor
@@ -40,13 +41,15 @@ fun SettingsScreen(
     initialPrimaryLanguage: AppLanguage,
     initialLanguageMode: LanguageMode,
     initialCaptureMode: CaptureMode,
+    initialTranslationMode: TranslationMode,
     onBack: () -> Unit,
-    onSave: (AppLanguage, LanguageMode, CaptureMode) -> Unit,
+    onSave: (AppLanguage, LanguageMode, CaptureMode, TranslationMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var primaryLanguage by rememberSaveable { mutableStateOf(initialPrimaryLanguage) }
     var languageMode by rememberSaveable { mutableStateOf(initialLanguageMode) }
     var captureMode by rememberSaveable { mutableStateOf(initialCaptureMode) }
+    var translationMode by rememberSaveable { mutableStateOf(initialTranslationMode) }
     val copy = copyFor(primaryLanguage)
     val es = primaryLanguage == AppLanguage.SPANISH
 
@@ -152,6 +155,49 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(26.dp))
 
                 Text(
+                    text = if (es) "Motor de traducción" else "Translation engine",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (es) {
+                        "Por defecto todo se traduce en tu dispositivo. Solo se envía texto a Internet si activas la opción online."
+                    } else {
+                        "By default everything translates on-device. Text is only sent online if you enable the online option."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                SelectionOptionCard(
+                    title = if (es) "Offline (ML Kit local)" else "Offline (local ML Kit)",
+                    description = if (es) {
+                        "100 % local, sin conexión ni envío de textos a servidores externos."
+                    } else {
+                        "100% local, works without Internet and never sends text externally."
+                    },
+                    selected = translationMode == TranslationMode.OFFLINE || translationMode == TranslationMode.UNSET,
+                    onClick = { translationMode = TranslationMode.OFFLINE }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                SelectionOptionCard(
+                    title = if (es) "Online opcional (MyMemory gratis)" else "Optional online (free MyMemory)",
+                    description = if (es) {
+                        "Hasta 5.000 caracteres/día sin cuenta. Envía el texto seleccionado al servidor externo de MyMemory. Si falla Internet, vuelve a ML Kit offline."
+                    } else {
+                        "Up to 5,000 chars/day without an account. Sends selected text to MyMemory's external server. Falls back to offline ML Kit if offline."
+                    },
+                    selected = translationMode == TranslationMode.ONLINE,
+                    onClick = { translationMode = TranslationMode.ONLINE }
+                )
+
+                Spacer(modifier = Modifier.height(26.dp))
+
+                Text(
                     text = if (es) "Modalidad de captura" else "Capture mode",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
@@ -195,7 +241,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(28.dp))
 
                 Button(
-                    onClick = { onSave(primaryLanguage, languageMode, captureMode) },
+                    onClick = { onSave(primaryLanguage, languageMode, captureMode, translationMode) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),

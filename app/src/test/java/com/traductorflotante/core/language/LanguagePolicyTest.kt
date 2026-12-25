@@ -103,5 +103,18 @@ class LanguagePolicyTest {
             com.traductorflotante.core.model.CaptureMode.UNSET,
             com.traductorflotante.core.model.CaptureMode.fromKey(null)
         )
+
+        assertEquals(
+            com.traductorflotante.core.model.TranslationMode.OFFLINE,
+            com.traductorflotante.core.model.TranslationMode.fromKey("offline")
+        )
+        assertEquals(
+            com.traductorflotante.core.model.TranslationMode.ONLINE,
+            com.traductorflotante.core.model.TranslationMode.fromKey("online")
+        )
+        assertEquals(
+            com.traductorflotante.core.model.TranslationMode.UNSET,
+            com.traductorflotante.core.model.TranslationMode.fromKey(null)
+        )
     }
 }

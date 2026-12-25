@@ -200,4 +200,68 @@ class ContextualTextNormalizerTest {
             ContextualTextNormalizer.normalizeForTranslation("modelo r", AppLanguage.ENGLISH, glossary)
         )
     }
+
+    @Test
+    fun meetExpressions_fixMistranslationWithoutBreakingNiceToMeetYou() {
+        assertEquals(
+            "¡Encuéntrame a las 17:16 con 2 amigos! Código 3/5",
+            ContextualTextNormalizer.polishOutput(
+                originalText = "Meet me at 17:16 with 2 friends! Code 3/5",
+                translatedText = "¡Nos conoce a las 17:16 con 2 amigos! Código 3/5",
+                source = AppLanguage.ENGLISH,
+                target = AppLanguage.SPANISH
+            )
+        )
+
+        assertEquals(
+            "Encantado de conocerte",
+            ContextualTextNormalizer.polishOutput(
+                originalText = "Nice to meet you",
+                translatedText = "Encantado de conocerte",
+                source = AppLanguage.ENGLISH,
+                target = AppLanguage.SPANISH
+            )
+        )
+
+        assertEquals(
+            "Reunámonos mañana",
+            ContextualTextNormalizer.polishOutput(
+                originalText = "Let's meet tomorrow",
+                translatedText = "Vamos a conocernos mañana",
+                source = AppLanguage.ENGLISH,
+                target = AppLanguage.SPANISH
+            )
+        )
+
+        assertEquals(
+            "Deberíamos reunirnos de nuevo",
+            ContextualTextNormalizer.polishOutput(
+                originalText = "We should meet again",
+                translatedText = "Deberíamos conocernos de nuevo",
+                source = AppLanguage.ENGLISH,
+                target = AppLanguage.SPANISH
+            )
+        )
+    }
+
+    @Test
+    fun meetMeWithSpanglish_preservesAmigoAndFixesMeetMe() {
+        val original = "Meet me at 17:16 with mi amigo"
+        val prepared = ContextualTextNormalizer.prepareForTranslation(
+            text = original,
+            source = AppLanguage.ENGLISH,
+            glossary = glossary
+        )
+        assertEquals("Meet me at 17:16 with my 90800", prepared.textForEngine)
+        assertEquals(
+            "Encuéntrame a las 17:16 con mi amigo",
+            ContextualTextNormalizer.polishOutput(
+                originalText = original,
+                translatedText = "Nos conoce a las 17:16 con mi 90800",
+                source = AppLanguage.ENGLISH,
+                target = AppLanguage.SPANISH,
+                preparedInput = prepared
+            )
+        )
+    }
 }

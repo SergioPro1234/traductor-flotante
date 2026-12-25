@@ -4,6 +4,7 @@ import com.traductorflotante.core.cache.TranslationLruCache
 import com.traductorflotante.core.language.LanguagePolicy
 import com.traductorflotante.core.language.TranslationDecision
 import com.traductorflotante.core.model.AppLanguage
+import com.traductorflotante.core.model.TranslationMode
 import com.traductorflotante.core.model.UserPreferences
 
 /**
@@ -12,14 +13,16 @@ import com.traductorflotante.core.model.UserPreferences
  * 1. Validación de texto no vacío.
  * 2. Respeto estricto a [LanguagePolicy].
  * 3. Detección de idioma para no traducir textos que ya están en destino.
- * 4. Verificación explícita de modelos descargados.
- * 5. Uso de caché LRU en memoria antes de invocar ML Kit.
+ * 4. Uso exclusivo de ML Kit offline salvo autorización explícita ([TranslationMode.ONLINE]).
+ * 5. Recuperación automática al motor offline si falla Internet o se alcanza el límite diario.
+ * 6. Uso de caché LRU interna en memoria.
  */
 class TranslationOrchestrator(
     private val engine: TranslationEngine,
     private val detector: LanguageDetector,
     private val cache: TranslationLruCache = TranslationLruCache(),
-    private val slangGlossary: SlangGlossary = SlangGlossary()
+    private val slangGlossary: SlangGlossary = SlangGlossary(),
+    private val onlineClient: OnlineTranslationClient? = null
 ) {
 
     /**
@@ -42,11 +45,9 @@ class TranslationOrchestrator(
             )
         }
 
+        val allowOnline = preferences.translationMode == TranslationMode.ONLINE && onlineClient != null
         val detected = detector.detect(cleaned)
         if (detected == null) {
-            // Para palabras aisladas o jerga corta (p. ej. "perro", "idk bro") donde ML Kit
-            // no tiene confianza suficiente, intentamos traducir hacia el idioma principal
-            // en lugar de bloquear con un error innecesario.
             val fallbackSource = if (preferences.primaryLanguage == AppLanguage.SPANISH) {
                 AppLanguage.ENGLISH
             } else {
@@ -56,7 +57,8 @@ class TranslationOrchestrator(
                 text = cleaned,
                 source = fallbackSource,
                 target = preferences.primaryLanguage,
-                skipIfUnchanged = true
+                skipIfUnchanged = true,
+                allowOnline = allowOnline
             )
         }
 
@@ -70,15 +72,16 @@ class TranslationOrchestrator(
             is TranslationDecision.Translate -> executeTranslation(
                 text = cleaned,
                 source = decision.source,
-                target = decision.target
+                target = decision.target,
+                allowOnline = allowOnline
             )
         }
     }
 
     /**
      * Traduce de forma explícita entre [source] y [target] (por ejemplo EN → ES o ES → EN),
-     * respetando la política de idioma del usuario y la dirección elegida sin bloquear
-     * por detecciones imprecisas en palabras cortas o abreviaciones (como "idk bro").
+     * respetando la política de idioma y la dirección elegida sin bloquear por detecciones
+     * imprecisas en palabras cortas o abreviaciones (como "idk bro").
      */
     suspend fun translateExplicit(
         text: String,
@@ -107,10 +110,12 @@ class TranslationOrchestrator(
             )
         }
 
+        val allowOnline = preferences.translationMode == TranslationMode.ONLINE && onlineClient != null
         return executeTranslation(
             text = cleaned,
             source = source,
-            target = target
+            target = target,
+            allowOnline = allowOnline
         )
     }
 
@@ -138,23 +143,27 @@ class TranslationOrchestrator(
         text: String,
         source: AppLanguage,
         target: AppLanguage,
-        skipIfUnchanged: Boolean = false
+        skipIfUnchanged: Boolean = false,
+        allowOnline: Boolean = false
     ): TranslationOutcome {
-        cache.get(source, target, text)?.let { cached ->
-            return if (skipIfUnchanged && cached.trim().equals(text, ignoreCase = true)) {
-                TranslationOutcome.Skipped(
-                    originalText = text,
-                    reason = SkipReason.SAME_AS_PRIMARY_LANGUAGE,
-                    detectedLanguage = target
-                )
-            } else {
-                TranslationOutcome.Translated(
-                    originalText = text,
-                    translatedText = cached,
-                    source = source,
-                    target = target,
-                    fromCache = true
-                )
+        if (!allowOnline) {
+            cache.get(source, target, text)?.let { cached ->
+                return if (skipIfUnchanged && cached.trim().equals(text, ignoreCase = true)) {
+                    TranslationOutcome.Skipped(
+                        originalText = text,
+                        reason = SkipReason.SAME_AS_PRIMARY_LANGUAGE,
+                        detectedLanguage = target
+                    )
+                } else {
+                    TranslationOutcome.Translated(
+                        originalText = text,
+                        translatedText = cached,
+                        source = source,
+                        target = target,
+                        fromCache = true,
+                        usedOnline = false
+                    )
+                }
             }
         }
 
@@ -165,8 +174,49 @@ class TranslationOrchestrator(
                 translatedText = naturalTranslation,
                 source = source,
                 target = target,
-                fromCache = false
+                fromCache = false,
+                usedOnline = false
             )
+        }
+
+        val preparedInput = ContextualTextNormalizer.prepareForTranslation(
+            text = text,
+            source = source,
+            glossary = slangGlossary
+        )
+
+        var fellBackToOffline = false
+        if (allowOnline && onlineClient != null) {
+            val onlineResult = onlineClient.translate(preparedInput.textForEngine, source, target)
+            if (onlineResult.isSuccess) {
+                val rawOnline = onlineResult.getOrThrow()
+                val polishedOnline = ContextualTextNormalizer.polishOutput(
+                    originalText = text,
+                    translatedText = rawOnline,
+                    source = source,
+                    target = target,
+                    preparedInput = preparedInput
+                )
+                return if (skipIfUnchanged && polishedOnline.trim().equals(text, ignoreCase = true)) {
+                    TranslationOutcome.Skipped(
+                        originalText = text,
+                        reason = SkipReason.SAME_AS_PRIMARY_LANGUAGE,
+                        detectedLanguage = target
+                    )
+                } else {
+                    TranslationOutcome.Translated(
+                        originalText = text,
+                        translatedText = polishedOnline,
+                        source = source,
+                        target = target,
+                        fromCache = false,
+                        usedOnline = true
+                    )
+                }
+            } else {
+                // Falla online (sin Internet, timeout o límite diario): volvemos a ML Kit offline
+                fellBackToOffline = true
+            }
         }
 
         if (!engine.isModelDownloaded(source)) {
@@ -175,12 +225,6 @@ class TranslationOrchestrator(
         if (!engine.isModelDownloaded(target)) {
             return TranslationOutcome.Failure(TranslationError.ModelNotDownloaded(target))
         }
-
-        val preparedInput = ContextualTextNormalizer.prepareForTranslation(
-            text = text,
-            source = source,
-            glossary = slangGlossary
-        )
 
         return engine.translate(preparedInput.textForEngine, source, target).fold(
             onSuccess = { rawTranslated ->
@@ -204,7 +248,9 @@ class TranslationOrchestrator(
                         translatedText = translated,
                         source = source,
                         target = target,
-                        fromCache = false
+                        fromCache = false,
+                        usedOnline = false,
+                        fellBackToOffline = fellBackToOffline
                     )
                 }
             },

@@ -24,7 +24,9 @@ sealed interface TranslationOutcome {
         val translatedText: String,
         val source: AppLanguage,
         val target: AppLanguage,
-        val fromCache: Boolean
+        val fromCache: Boolean,
+        val usedOnline: Boolean = false,
+        val fellBackToOffline: Boolean = false
     ) : TranslationOutcome
 
     data class Skipped(

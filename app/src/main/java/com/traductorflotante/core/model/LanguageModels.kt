@@ -43,6 +43,21 @@ enum class CaptureMode(val key: String) {
 }
 
 /**
+ * Motor de traducción preferido por el usuario.
+ * Por defecto permanece local (ML Kit offline); online solo se activa con autorización explícita.
+ */
+enum class TranslationMode(val key: String) {
+    UNSET("unset"),
+    OFFLINE("offline"),
+    ONLINE("online");
+
+    companion object {
+        fun fromKey(key: String?): TranslationMode =
+            entries.firstOrNull { it.key == key } ?: UNSET
+    }
+}
+
+/**
  * Preferencias persistidas localmente en DataStore.
  */
 data class UserPreferences(
@@ -50,7 +65,8 @@ data class UserPreferences(
     val primaryLanguage: AppLanguage = AppLanguage.SPANISH,
     val languageMode: LanguageMode = LanguageMode.BOTH,
     val bubbleEnabled: Boolean = false,
-    val captureMode: CaptureMode = CaptureMode.UNSET
+    val captureMode: CaptureMode = CaptureMode.UNSET,
+    val translationMode: TranslationMode = TranslationMode.UNSET
 )
 
 enum class PermissionKind {

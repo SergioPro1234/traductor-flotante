@@ -304,14 +304,18 @@ private fun TraductorFlotanteRoot(
                             initialPrimaryLanguage = state.preferences.primaryLanguage,
                             initialLanguageMode = state.preferences.languageMode,
                             initialCaptureMode = state.preferences.captureMode,
+                            initialTranslationMode = state.preferences.translationMode,
                             onBack = { navController.popBackStack() },
-                            onSave = { primary, mode, newCaptureMode ->
+                            onSave = { primary, mode, newCaptureMode, newTranslationMode ->
                                 val captureModeChanged = newCaptureMode != state.preferences.captureMode
                                 viewModel.updateLanguageSettings(primary, mode)
                                 if (captureModeChanged) {
                                     viewModel.updateCaptureMode(newCaptureMode)
                                     com.traductorflotante.service.capture.ScreenCaptureService
                                         .stopActiveSession(context)
+                                }
+                                if (newTranslationMode != state.preferences.translationMode) {
+                                    viewModel.updateTranslationMode(newTranslationMode)
                                 }
                                 val feedback = copyFor(primary).savedFeedback
                                 navController.popBackStack()
@@ -338,7 +342,8 @@ private fun TraductorFlotanteRoot(
                             onRefreshModels = demoViewModel::refreshModelStates,
                             onDirectionChange = demoViewModel::setDirection,
                             onInputChange = demoViewModel::updateInputText,
-                            onTranslate = { demoViewModel.translate(state.preferences) }
+                            onTranslate = { demoViewModel.translate(state.preferences) },
+                            onSelectTranslationMode = viewModel::updateTranslationMode
                         )
                     }
                 }

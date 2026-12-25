@@ -74,6 +74,12 @@ class AppViewModel(
         }
     }
 
+    fun updateTranslationMode(translationMode: com.traductorflotante.core.model.TranslationMode) {
+        viewModelScope.launch {
+            preferencesRepository.updateTranslationMode(translationMode)
+        }
+    }
+
     class Factory(
         private val preferencesRepository: UserPreferencesRepository,
         private val permissionStatusChecker: PermissionStatusChecker
