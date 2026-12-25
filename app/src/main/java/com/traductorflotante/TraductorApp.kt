@@ -1,9 +1,13 @@
 package com.traductorflotante
 
 import android.app.Application
+import com.traductorflotante.core.cache.TranslationLruCache
 import com.traductorflotante.core.permissions.PermissionStatusChecker
 import com.traductorflotante.core.preferences.DataStoreUserPreferencesRepository
 import com.traductorflotante.core.preferences.UserPreferencesRepository
+import com.traductorflotante.data.translation.MlKitLanguageDetector
+import com.traductorflotante.data.translation.MlKitTranslationEngine
+import com.traductorflotante.data.translation.TranslationOrchestrator
 
 /**
  * Contenedor de dependencias ligero para preparar la arquitectura
@@ -15,6 +19,13 @@ class AppContainer(application: Application) {
     }
     val permissionStatusChecker: PermissionStatusChecker by lazy {
         PermissionStatusChecker(application)
+    }
+    val translationOrchestrator: TranslationOrchestrator by lazy {
+        TranslationOrchestrator(
+            engine = MlKitTranslationEngine(),
+            detector = MlKitLanguageDetector(),
+            cache = TranslationLruCache()
+        )
     }
 }
 

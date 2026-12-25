@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.traductorflotante.data.translation.TranslationOrchestrator
 import com.traductorflotante.theme.TraductorFlotanteTheme
 import com.traductorflotante.ui.AppUiState
 import com.traductorflotante.ui.AppViewModel
@@ -33,12 +34,15 @@ import com.traductorflotante.ui.components.copyFor
 import com.traductorflotante.ui.home.HomeScreen
 import com.traductorflotante.ui.onboarding.OnboardingScreen
 import com.traductorflotante.ui.settings.SettingsScreen
+import com.traductorflotante.ui.translation.TranslationDemoScreen
+import com.traductorflotante.ui.translation.TranslationDemoViewModel
 import kotlinx.coroutines.launch
 
 private object Routes {
     const val ONBOARDING = "onboarding"
     const val HOME = "home"
     const val SETTINGS = "settings"
+    const val TRANSLATION_DEMO = "translation_demo"
 }
 
 class MainActivity : ComponentActivity() {
@@ -56,14 +60,20 @@ class MainActivity : ComponentActivity() {
                         permissionStatusChecker = container.permissionStatusChecker
                     )
                 )
-                TraductorFlotanteRoot(viewModel = viewModel)
+                TraductorFlotanteRoot(
+                    viewModel = viewModel,
+                    translationOrchestrator = container.translationOrchestrator
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TraductorFlotanteRoot(viewModel: AppViewModel) {
+private fun TraductorFlotanteRoot(
+    viewModel: AppViewModel,
+    translationOrchestrator: TranslationOrchestrator
+) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -124,6 +134,9 @@ private fun TraductorFlotanteRoot(viewModel: AppViewModel) {
                             permissions = state.permissions,
                             onOpenSettings = {
                                 navController.navigate(Routes.SETTINGS)
+                            },
+                            onOpenTranslationDemo = {
+                                navController.navigate(Routes.TRANSLATION_DEMO)
                             }
                         )
                     }
@@ -141,6 +154,27 @@ private fun TraductorFlotanteRoot(viewModel: AppViewModel) {
                                     snackbarHostState.showSnackbar(feedback)
                                 }
                             }
+                        )
+                    }
+
+                    composable(Routes.TRANSLATION_DEMO) {
+                        val demoViewModel: TranslationDemoViewModel = viewModel(
+                            factory = TranslationDemoViewModel.Factory(translationOrchestrator)
+                        )
+                        val demoState by demoViewModel.uiState.collectAsStateWithLifecycle()
+
+                        TranslationDemoScreen(
+                            preferences = state.preferences,
+                            uiState = demoState,
+                            onBack = { navController.popBackStack() },
+                            onToggleWifi = demoViewModel::setRequireWifi,
+                            onDownloadModel = demoViewModel::downloadModel,
+                            onDeleteModel = demoViewModel::deleteModel,
+                            onRefreshModels = demoViewModel::refreshModelStates,
+                            onDirectionChange = demoViewModel::setDirection,
+                            onInputChange = demoViewModel::updateInputText,
+                            onTranslate = { demoViewModel.translate(state.preferences) },
+                            onClearCache = demoViewModel::clearCache
                         )
                     }
                 }

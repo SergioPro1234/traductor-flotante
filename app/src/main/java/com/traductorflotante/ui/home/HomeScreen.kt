@@ -61,6 +61,7 @@ fun HomeScreen(
     preferences: UserPreferences,
     permissions: List<PermissionStatusItem>,
     onOpenSettings: () -> Unit,
+    onOpenTranslationDemo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val copy = copyFor(preferences.primaryLanguage)
@@ -261,6 +262,64 @@ fun HomeScreen(
                             )
                             Text(
                                 text = copy.bubbleCardDesc,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Stage 2: Translation engine demo entry card
+                Surface(
+                    onClick = onOpenTranslationDemo,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Translate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (preferences.primaryLanguage == AppLanguage.SPANISH) {
+                                    "Probar motor de traducción"
+                                } else {
+                                    "Test translation engine"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = if (preferences.primaryLanguage == AppLanguage.SPANISH) {
+                                    "Descarga los modelos ES/EN y prueba traducción local y caché LRU."
+                                } else {
+                                    "Download ES/EN models and test local translation and LRU cache."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(top = 2.dp)
