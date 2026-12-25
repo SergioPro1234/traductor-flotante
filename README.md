@@ -4,7 +4,8 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) enfocada excl
 
 ## Descargas de prueba
 
-* **Corrección contextual `meet` + modo online opcional (`v0.4.5` — `arm64-v8a`):** [TraductorFlotante-v0.4.5-meet-online.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.5-meet-online.apk)
+* **Optimizado release (`v0.4.5` — R8 + `arm64-v8a`, `32 MB`):** [TraductorFlotante-v0.4.5-optimizado.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.5-optimizado.apk)
+* **Corrección contextual `meet` + modo online opcional (`v0.4.5` debug — `arm64-v8a`, `48 MB`):** [TraductorFlotante-v0.4.5-meet-online.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.5-meet-online.apk)
 * **Auditoría OCR + filtro de checks + corrección contextual (`v0.4.4`):** [TraductorFlotante-v0.4.4-ocr-audit.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.4-ocr-audit.apk)
 * **Spanglish y frases mixtas (`v0.4.3`):** [TraductorFlotante-v0.4.3-spanglish.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.3-spanglish.apk)
 * **OCR estructurado + filtro de metadatos (`v0.4.2`):** [TraductorFlotante-v0.4.2-ocr-contexto.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.2-ocr-contexto.apk)
