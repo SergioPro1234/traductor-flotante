@@ -45,4 +45,24 @@ class OcrErrorCorrectorTest {
         )
         assertEquals("", OcrErrorCorrector.correct(""))
     }
+
+    @Test
+    fun normalizesInconsistentCasingInCommonWordsOnly() {
+        assertEquals(
+            "Nice to meet you, i see you later",
+            OcrErrorCorrector.correct("Nice to meet yOu, i see you later")
+        )
+        assertEquals(
+            "See the friend later",
+            OcrErrorCorrector.correct("See tHe friend later")
+        )
+        assertEquals(
+            "Open YouTube and NASA docs with code A7B9",
+            OcrErrorCorrector.correct("Open YouTube and NASA docs with code A7B9")
+        )
+        assertEquals(
+            "Use WhatsApp on iPhone now",
+            OcrErrorCorrector.correct("Use WhatsApp on iPhone now")
+        )
+    }
 }

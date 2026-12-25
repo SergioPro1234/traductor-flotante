@@ -387,7 +387,8 @@ class ScreenCaptureService : Service() {
                         originalText = outcome.originalText,
                         translatedText = outcome.translatedText,
                         source = outcome.source,
-                        target = outcome.target
+                        target = outcome.target,
+                        usedOnline = outcome.usedOnline
                     )
                 )
             }

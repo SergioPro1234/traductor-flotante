@@ -348,5 +348,23 @@ class TranslationOrchestratorTest {
         assertEquals(false, translated.usedOnline)
         assertTrue(translated.fellBackToOffline)
         assertEquals("Hola mundo", translated.translatedText)
+
+        // Verificar que la etiqueta de la tarjeta flotante refleja el motor REAL que respondió
+        val onlineBadge = com.traductorflotante.service.capture.OverlayResultState.Translated(
+            originalText = "Hello",
+            translatedText = "Hola",
+            source = AppLanguage.ENGLISH,
+            target = AppLanguage.SPANISH,
+            usedOnline = true
+        )
+        val offlineFallbackBadge = com.traductorflotante.service.capture.OverlayResultState.Translated(
+            originalText = translated.originalText,
+            translatedText = translated.translatedText,
+            source = translated.source,
+            target = translated.target,
+            usedOnline = translated.usedOnline
+        )
+        assertEquals("ONLINE", onlineBadge.engineLabel)
+        assertEquals("OFFLINE", offlineFallbackBadge.engineLabel)
     }
 }

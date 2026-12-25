@@ -16,8 +16,11 @@ sealed interface OverlayResultState {
         val originalText: String,
         val translatedText: String,
         val source: AppLanguage,
-        val target: AppLanguage
-    ) : OverlayResultState
+        val target: AppLanguage,
+        val usedOnline: Boolean = false
+    ) : OverlayResultState {
+        val engineLabel: String get() = if (usedOnline) "ONLINE" else "OFFLINE"
+    }
 
     data class Notice(
         val title: String,

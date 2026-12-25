@@ -178,6 +178,38 @@ class FloatingResultCard(
             }
         )
 
+        if (state is OverlayResultState.Translated) {
+            header.addView(
+                View(context).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(6), 1)
+                }
+            )
+            val engineBg = if (state.usedOnline) {
+                if (isDark) Color.parseColor("#1E3A5F") else Color.parseColor("#DBEAFE")
+            } else {
+                if (isDark) Color.parseColor("#283548") else Color.parseColor("#E2E8F0")
+            }
+            val engineFg = if (state.usedOnline) {
+                if (isDark) Color.parseColor("#93C5FD") else Color.parseColor("#1D4ED8")
+            } else {
+                if (isDark) Color.parseColor("#CBD5E1") else Color.parseColor("#334155")
+            }
+            header.addView(
+                TextView(context).apply {
+                    text = state.engineLabel
+                    setTextColor(engineFg)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    typeface = Typeface.DEFAULT_BOLD
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(50).toFloat()
+                        setColor(engineBg)
+                    }
+                }
+            )
+        }
+
         header.addView(
             View(context).apply {
                 layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
