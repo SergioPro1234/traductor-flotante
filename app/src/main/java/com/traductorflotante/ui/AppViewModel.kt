@@ -49,6 +49,12 @@ class AppViewModel(
         permissionsFlow.value = permissionStatusChecker.checkAll()
     }
 
+    fun setBubbleEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setBubbleEnabled(enabled)
+        }
+    }
+
     fun completeOnboarding(primaryLanguage: AppLanguage, languageMode: LanguageMode) {
         viewModelScope.launch {
             preferencesRepository.completeOnboarding(primaryLanguage, languageMode)

@@ -1,0 +1,198 @@
+package com.traductorflotante.service.overlay
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.os.Build
+import android.os.IBinder
+import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import com.traductorflotante.MainActivity
+import com.traductorflotante.R
+import com.traductorflotante.TraductorApp
+import com.traductorflotante.core.model.AppLanguage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/**
+ * Servicio persistente en primer plano que mantiene activa la burbuja flotante
+ * sobre otras aplicaciones. Compatible con Android 14/15 (specialUse).
+ */
+class FloatingBubbleService : Service() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var viewManager: BubbleViewManager
+    private var primaryLanguage: AppLanguage = AppLanguage.SPANISH
+
+    override fun onCreate() {
+        super.onCreate()
+        val windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        viewManager = BubbleViewManager(
+            context = this,
+            windowManager = windowManager,
+            onOpenTranslator = { openApp(openTranslator = true) },
+            onOpenHome = { openApp(openTranslator = false) },
+            onDisableBubble = { disableAndStop() }
+        )
+
+        createNotificationChannel()
+        observePreferences()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == BubbleOverlayController.ACTION_STOP) {
+            disableAndStop()
+            return START_NOT_STICKY
+        }
+
+        // Verificar siempre que el permiso de superposición siga activo
+        if (!BubbleOverlayController.canDrawOverlays(this)) {
+            disableAndStop()
+            return START_NOT_STICKY
+        }
+
+        startAsForeground()
+
+        try {
+            viewManager.showBubble()
+            BubbleOverlayController.setRunning(true)
+        } catch (_: Exception) {
+            disableAndStop()
+            return START_NOT_STICKY
+        }
+
+        return START_STICKY
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        viewManager.onConfigurationChanged()
+    }
+
+    override fun onDestroy() {
+        BubbleOverlayController.setRunning(false)
+        viewManager.hideBubble()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun observePreferences() {
+        val repo = (application as TraductorApp).container.preferencesRepository
+        serviceScope.launch {
+            repo.preferencesFlow.collect { prefs ->
+                primaryLanguage = prefs.primaryLanguage
+                viewManager.updatePreferences(prefs)
+                if (BubbleOverlayController.isRunning.value) {
+                    val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                    manager.notify(NOTIFICATION_ID, buildNotification())
+                }
+            }
+        }
+    }
+
+    private fun startAsForeground() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun disableAndStop() {
+        val repo = (application as TraductorApp).container.preferencesRepository
+        BubbleOverlayController.setRunning(false)
+        viewManager.hideBubble()
+        serviceScope.launch {
+            runCatching {
+                val current = repo.preferencesFlow.first()
+                if (current.bubbleEnabled) {
+                    repo.setBubbleEnabled(false)
+                }
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun openApp(openTranslator: Boolean) {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(BubbleOverlayController.EXTRA_OPEN_TRANSLATION_DEMO, openTranslator)
+        }
+        startActivity(intent)
+    }
+
+    private fun createNotificationChannel() {
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Burbuja flotante",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Mantiene activa la burbuja de Traductor Flotante sobre otras apps."
+            setShowBadge(false)
+        }
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(): Notification {
+        val es = primaryLanguage == AppLanguage.SPANISH
+
+        val openPendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, FloatingBubbleService::class.java).apply {
+                action = BubbleOverlayController.ACTION_STOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("Traductor Flotante")
+            .setContentText(
+                if (es) "Burbuja activa sobre otras aplicaciones"
+                else "Bubble active over other apps"
+            )
+            .setOngoing(true)
+            .setContentIntent(openPendingIntent)
+            .addAction(
+                0,
+                if (es) "Desactivar" else "Turn off",
+                stopPendingIntent
+            )
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "traductor_flotante_bubble"
+        private const val NOTIFICATION_ID = 1001
+    }
+}

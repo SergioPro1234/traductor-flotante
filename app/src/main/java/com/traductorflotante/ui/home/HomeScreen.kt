@@ -32,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,12 +61,23 @@ import com.traductorflotante.ui.components.copyFor
 fun HomeScreen(
     preferences: UserPreferences,
     permissions: List<PermissionStatusItem>,
+    isBubbleRunning: Boolean,
+    onToggleBubble: (Boolean) -> Unit,
+    onRequestOverlayPermission: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenTranslationDemo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val copy = copyFor(preferences.primaryLanguage)
+    val es = preferences.primaryLanguage == AppLanguage.SPANISH
     val translationActive = LanguagePolicy.isTranslationActive(preferences)
+    val overlayGranted = permissions.any {
+        it.kind == PermissionKind.OVERLAY && it.state == PermissionState.GRANTED
+    }
+    val notificationsGranted = permissions.any {
+        it.kind == PermissionKind.NOTIFICATIONS && it.state == PermissionState.GRANTED
+    }
 
     Surface(
         modifier = modifier.fillMaxSize(),
@@ -107,7 +119,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = copy.stageNotice,
+                                text = if (es) "Etapa 3 · Burbuja flotante" else "Stage 3 · Floating bubble",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -223,49 +235,123 @@ fun HomeScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Floating bubble placeholder card (not active in Stage 1)
+                // Interactive Floating Bubble Card (Stage 3)
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(
+                        alpha = if (isBubbleRunning) 0.6f else 0.35f
+                    ),
                     border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                        width = if (isBubbleRunning) 1.5.dp else 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(
+                            alpha = if (isBubbleRunning) 0.6f else 0.25f
+                        )
                     )
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(18.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(50.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.BubbleChart,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(28.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isBubbleRunning) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BubbleChart,
+                                    contentDescription = null,
+                                    tint = if (isBubbleRunning) {
+                                        MaterialTheme.colorScheme.onPrimary
+                                    } else {
+                                        MaterialTheme.colorScheme.primary
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = copy.bubbleCardTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                StatusPill(
+                                    text = if (isBubbleRunning) {
+                                        if (es) "Activa" else "Active"
+                                    } else {
+                                        if (es) "Desactivada" else "Off"
+                                    },
+                                    backgroundColor = if (isBubbleRunning) StatusGreenContainer else StatusSlateContainer,
+                                    contentColor = if (isBubbleRunning) StatusGreen else StatusSlate
+                                )
+                            }
+                            Switch(
+                                checked = isBubbleRunning,
+                                onCheckedChange = onToggleBubble
                             )
                         }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = copy.bubbleCardTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = copy.bubbleCardDesc,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Text(
+                            text = if (isBubbleRunning) {
+                                if (es) {
+                                    "Muévela sobre otras apps. Tócala para abrir el panel o desactivarla."
+                                } else {
+                                    "Drag it over other apps. Tap to open the compact panel or turn it off."
+                                }
+                            } else if (!overlayGranted) {
+                                if (es) {
+                                    "Actívala para conceder el permiso de superposición y mostrarla sobre otras apps."
+                                } else {
+                                    "Turn it on to grant overlay permission and display it over other apps."
+                                }
+                            } else {
+                                if (es) {
+                                    "Lista para usarse sobre tus juegos y aplicaciones."
+                                } else {
+                                    "Ready to use over your games and apps."
+                                }
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        if (!overlayGranted || !notificationsGranted) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (!overlayGranted) {
+                                    TextButton(onClick = onRequestOverlayPermission) {
+                                        Text(
+                                            if (es) "Permitir superposición"
+                                            else "Allow overlay"
+                                        )
+                                    }
+                                }
+                                if (!notificationsGranted) {
+                                    TextButton(onClick = onRequestNotificationPermission) {
+                                        Text(
+                                            if (es) "Permitir notificaciones"
+                                            else "Allow notifications"
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

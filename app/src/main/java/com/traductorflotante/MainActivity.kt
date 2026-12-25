@@ -1,23 +1,36 @@
 package com.traductorflotante
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -26,7 +39,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.traductorflotante.core.model.AppLanguage
 import com.traductorflotante.data.translation.TranslationOrchestrator
+import com.traductorflotante.service.overlay.BubbleOverlayController
 import com.traductorflotante.theme.TraductorFlotanteTheme
 import com.traductorflotante.ui.AppUiState
 import com.traductorflotante.ui.AppViewModel
@@ -36,6 +51,7 @@ import com.traductorflotante.ui.onboarding.OnboardingScreen
 import com.traductorflotante.ui.settings.SettingsScreen
 import com.traductorflotante.ui.translation.TranslationDemoScreen
 import com.traductorflotante.ui.translation.TranslationDemoViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 private object Routes {
@@ -46,9 +62,13 @@ private object Routes {
 }
 
 class MainActivity : ComponentActivity() {
+
+    private val openTranslatorSignal = MutableStateFlow(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        consumeIntent(intent)
 
         val container = (application as TraductorApp).container
 
@@ -60,11 +80,27 @@ class MainActivity : ComponentActivity() {
                         permissionStatusChecker = container.permissionStatusChecker
                     )
                 )
+                val shouldOpenTranslator by openTranslatorSignal.collectAsStateWithLifecycle()
+
                 TraductorFlotanteRoot(
                     viewModel = viewModel,
-                    translationOrchestrator = container.translationOrchestrator
+                    translationOrchestrator = container.translationOrchestrator,
+                    shouldOpenTranslator = shouldOpenTranslator,
+                    onTranslatorNavigated = { openTranslatorSignal.value = false }
                 )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        consumeIntent(intent)
+    }
+
+    private fun consumeIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(BubbleOverlayController.EXTRA_OPEN_TRANSLATION_DEMO, false) == true) {
+            openTranslatorSignal.value = true
+            intent.removeExtra(BubbleOverlayController.EXTRA_OPEN_TRANSLATION_DEMO)
         }
     }
 }
@@ -72,15 +108,50 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun TraductorFlotanteRoot(
     viewModel: AppViewModel,
-    translationOrchestrator: TranslationOrchestrator
+    translationOrchestrator: TranslationOrchestrator,
+    shouldOpenTranslator: Boolean,
+    onTranslatorNavigated: () -> Unit
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isBubbleRunning by BubbleOverlayController.isRunning.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    var showOverlayGuideDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingBubbleActivation by rememberSaveable { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.refreshPermissions()
+    }
+
+    val requestNotificationPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val activateBubble: () -> Unit = {
+        if (!BubbleOverlayController.canDrawOverlays(context)) {
+            pendingBubbleActivation = true
+            showOverlayGuideDialog = true
+        } else {
+            val started = BubbleOverlayController.start(context)
+            viewModel.setBubbleEnabled(started)
+            pendingBubbleActivation = false
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshPermissions()
+                if (pendingBubbleActivation && BubbleOverlayController.canDrawOverlays(context)) {
+                    val started = BubbleOverlayController.start(context)
+                    viewModel.setBubbleEnabled(started)
+                    pendingBubbleActivation = false
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -98,6 +169,71 @@ private fun TraductorFlotanteRoot(
         }
 
         is AppUiState.Ready -> {
+            val es = state.preferences.primaryLanguage == AppLanguage.SPANISH
+
+            // Restaurar burbuja si el usuario la dejó activa o limpiar si el permiso fue revocado
+            LaunchedEffect(state.preferences.bubbleEnabled, state.preferences.onboardingCompleted) {
+                if (!state.preferences.onboardingCompleted) return@LaunchedEffect
+                if (state.preferences.bubbleEnabled) {
+                    if (BubbleOverlayController.canDrawOverlays(context)) {
+                        if (!BubbleOverlayController.isRunning.value) {
+                            BubbleOverlayController.start(context)
+                        }
+                    } else {
+                        BubbleOverlayController.stop(context)
+                        viewModel.setBubbleEnabled(false)
+                    }
+                }
+            }
+
+            if (showOverlayGuideDialog) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showOverlayGuideDialog = false
+                        pendingBubbleActivation = false
+                    },
+                    title = {
+                        Text(
+                            if (es) "Permitir mostrar sobre otras apps"
+                            else "Allow display over other apps"
+                        )
+                    },
+                    text = {
+                        Text(
+                            if (es) {
+                                "Para mostrar la burbuja flotante sobre tus juegos y aplicaciones, activa el permiso \"Mostrar sobre otras aplicaciones\" para Traductor Flotante."
+                            } else {
+                                "To display the floating bubble over your games and apps, enable \"Display over other apps\" for Traductor Flotante."
+                            }
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showOverlayGuideDialog = false
+                                runCatching {
+                                    context.startActivity(
+                                        BubbleOverlayController.buildOverlayPermissionIntent(context)
+                                    )
+                                }
+                            }
+                        ) {
+                            Text(if (es) "Abrir ajustes" else "Open settings")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                showOverlayGuideDialog = false
+                                pendingBubbleActivation = false
+                            }
+                        ) {
+                            Text(if (es) "Cancelar" else "Cancel")
+                        }
+                    }
+                )
+            }
+
             val navController = rememberNavController()
             val snackbarHostState = remember { SnackbarHostState() }
             val coroutineScope = rememberCoroutineScope()
@@ -105,6 +241,15 @@ private fun TraductorFlotanteRoot(
                 Routes.HOME
             } else {
                 Routes.ONBOARDING
+            }
+
+            LaunchedEffect(shouldOpenTranslator, state.preferences.onboardingCompleted) {
+                if (shouldOpenTranslator && state.preferences.onboardingCompleted) {
+                    navController.navigate(Routes.TRANSLATION_DEMO) {
+                        launchSingleTop = true
+                    }
+                    onTranslatorNavigated()
+                }
             }
 
             Scaffold(
@@ -132,6 +277,19 @@ private fun TraductorFlotanteRoot(
                         HomeScreen(
                             preferences = state.preferences,
                             permissions = state.permissions,
+                            isBubbleRunning = isBubbleRunning,
+                            onToggleBubble = { enable ->
+                                if (enable) {
+                                    activateBubble()
+                                } else {
+                                    BubbleOverlayController.stop(context)
+                                    viewModel.setBubbleEnabled(false)
+                                }
+                            },
+                            onRequestOverlayPermission = {
+                                showOverlayGuideDialog = true
+                            },
+                            onRequestNotificationPermission = requestNotificationPermission,
                             onOpenSettings = {
                                 navController.navigate(Routes.SETTINGS)
                             },
