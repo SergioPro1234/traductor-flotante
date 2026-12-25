@@ -2,18 +2,21 @@ package com.traductorflotante.data.ocr
 
 /**
  * Filtro espacial y textual para excluir metadatos de chats (como "Editado",
- * horas "17:16" y ticks "✓✓" mal leídos como "vw" o "vv") sin eliminar números,
- * horas o palabras que sí formen parte del mensaje.
+ * horas "17:16" y ticks "✓✓" mal leídos como "vw", "vv", "V!" o "/") sin eliminar
+ * números, barras, signos de exclamación ni palabras que sí formen parte del mensaje.
  */
 object ChatMetadataFilter {
 
     private val EDITED_TOKEN = "(?:editad[ao]|editadado|fdited[oa]|fdite[oa]|edite[do]|edited)"
     private val TIME_TOKEN = "\\d{1,2}:\\d{2}(?:\\s*(?:a\\.?m\\.?|p\\.?m\\.?))?"
-    private val CHECK_TOKEN = "(?:✓+|√+|vw|vv|ww|//|\\\\|v)"
 
-    // Línea completa de pie de burbuja: "Editado 17:16 vw", "Fditedo 17:16", "17:16 ✓✓", "17:16"
+    // Variantes OCR frecuentes de los ticks de lectura (✓, ✓✓, V, VV, VW, V!, /, //, \, |)
+    // Exige un patrón similar a un check para no borrar "!" legítimos tras una hora sin ticks.
+    private val CHECK_TOKEN = "(?:[✓√]+|[vwVW]{1,2}[!]?|\\\\/|/+|\\\\+|\\|+)"
+
+    // Línea completa de pie de burbuja: "Editado 17:16 vw", "17:45 V!", "17:45 /", "17:45✓✓"
     private val FULL_METADATA_LINE = Regex(
-        "^\\s*(?:$EDITED_TOKEN\\s+)?$TIME_TOKEN(?:\\s+$CHECK_TOKEN)?\\s*$",
+        "^\\s*(?:$EDITED_TOKEN\\s+)?$TIME_TOKEN(?:\\s*$CHECK_TOKEN)?\\s*$",
         RegexOption.IGNORE_CASE
     )
 
@@ -29,9 +32,9 @@ object ChatMetadataFilter {
         RegexOption.IGNORE_CASE
     )
 
-    // Metadato pegado al final de la última línea del mensaje
+    // Metadato pegado al final de la última línea del mensaje (con o sin espacio antes del check)
     private val TRAILING_METADATA = Regex(
-        "\\s+(?:$EDITED_TOKEN\\s+)?$TIME_TOKEN(?:\\s+$CHECK_TOKEN)?\\s*$",
+        "\\s+(?:$EDITED_TOKEN\\s+)?$TIME_TOKEN(?:\\s*$CHECK_TOKEN)?\\s*$",
         RegexOption.IGNORE_CASE
     )
 
@@ -64,7 +67,7 @@ object ChatMetadataFilter {
 
         if (bodyLines.isEmpty()) return ""
 
-        // Quitar metadato pegado al final de la última línea (ej. "you Editado 17:16 vw")
+        // Quitar metadato pegado al final de la última línea (ej. "dog 17:45 V!", "dog 17:45 /")
         val lastIndex = bodyLines.lastIndex
         val lastText = stripTrailingMetadata(bodyLines[lastIndex].text)
         if (lastText.isEmpty()) {
@@ -112,7 +115,7 @@ object ChatMetadataFilter {
         val text = line.text.trim()
         if (text.isEmpty()) return true
 
-        // "Editado 17:16 vw", "Fditedo 17:16", "17:16 ✓✓" al final o a la derecha
+        // "Editado 17:16 vw", "17:45 V!", "17:45 /", "17:45 ✓✓" al final o a la derecha
         if (FULL_METADATA_LINE.matches(text) && (isNearBottom || isRightSide)) {
             return true
         }
@@ -122,7 +125,7 @@ object ChatMetadataFilter {
             return true
         }
 
-        // Checks mal leídos ("vw", "vv", "✓✓") aislados en esquina inferior derecha
+        // Checks mal leídos ("vw", "vv", "V!", "/", "✓✓") aislados en esquina inferior derecha
         if (FULL_CHECK_ONLY_LINE.matches(text) && isNearBottom && isRightSide) {
             return true
         }

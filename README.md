@@ -4,7 +4,8 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) enfocada excl
 
 ## Descargas de prueba
 
-* **Spanglish y frases mixtas (`v0.4.3` — `arm64-v8a`):** [TraductorFlotante-v0.4.3-spanglish.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.3-spanglish.apk)
+* **Auditoría OCR + filtro de checks + corrección contextual (`v0.4.4` — `arm64-v8a`):** [TraductorFlotante-v0.4.4-ocr-audit.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.4-ocr-audit.apk)
+* **Spanglish y frases mixtas (`v0.4.3`):** [TraductorFlotante-v0.4.3-spanglish.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.3-spanglish.apk)
 * **OCR estructurado + filtro de metadatos + jerga contextual (`v0.4.2`):** [TraductorFlotante-v0.4.2-ocr-contexto.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.2-ocr-contexto.apk)
 * **OCR corregido + sesión reutilizable (`v0.4.1`):** [TraductorFlotante-v0.4.1-ocr-sesion.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.1-ocr-sesion.apk)
 * **Panel flotante + OCR (`v0.4.0`):** [TraductorFlotante-v0.4.0-ocr-flotante.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.4.0-ocr-flotante.apk)
@@ -12,8 +13,7 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) enfocada excl
 * **Etapa 2.2 (`v0.2.2` — jerga sin censura):** [TraductorFlotante-v0.2.2-etapa2.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.2.2-etapa2.apk)
 * **Etapa 1 (`v0.1.0`):** [TraductorFlotante-v0.1.0-etapa1.apk](https://github.com/SergioPro1234/traductor-flotante/raw/main/downloads/TraductorFlotante-v0.1.0-etapa1.apk)
 
-### Novedades en `v0.4.3`
-* Reconocimiento contextual de `"mi"` como variante de `"my"` en frases mixtas (`"Ur mi best friend"` → `"You're my best friend"` → `"Eres mi mejor amigo"`).
-* Protección de palabras españolas válidas dentro de frases inglesas mediante marcadores numéricos estables (`90800`, etc.) para evitar que ML Kit las deforme (`prueba` → `pruelba`).
-* Inferencia prudente del verbo `"is"` omitido en estructuras demostrativas (`"This a prueba..."` → `"This is a ..."`) y ajuste de género en el artículo indefinido para sustantivos femeninos protegidos.
-* Sin cambios en OCR, recortes, filtrado de metadatos, burbuja, permisos ni vocabulario de jerga.
+### Novedades en `v0.4.4`
+* `ChatMetadataFilter`: reconocimiento ampliado de ticks de lectura mal leídos por OCR (`✓`, `✓✓`, `V`, `VV`, `VW`, `V!`, `/`, `//`, `\`, `|`, con o sin espacio tras `HH:MM`) sin eliminar barras, horas ni `!` legítimos.
+* `OcrErrorCorrector`: corrección contextual conservadora de confusiones OCR entre letras y dígitos (`do9` → `dog`, `g00d` → `good`, `ami9o` → `amigo`) sin tocar `@usuarios`, códigos ni números legítimos.
+* 49/49 pruebas unitarias aprobadas.

@@ -43,7 +43,8 @@ class MlKitOcrProcessor : OcrProcessor {
 
     override suspend fun extractText(bitmap: Bitmap): Result<String> {
         return extractStructured(bitmap).map { doc ->
-            ChatMetadataFilter.extractCleanMessage(doc)
+            val filtered = ChatMetadataFilter.extractCleanMessage(doc)
+            OcrErrorCorrector.correct(filtered)
         }
     }
 
