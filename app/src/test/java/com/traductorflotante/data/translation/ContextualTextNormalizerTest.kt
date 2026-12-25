@@ -2,11 +2,130 @@ package com.traductorflotante.data.translation
 
 import com.traductorflotante.core.model.AppLanguage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContextualTextNormalizerTest {
 
     private val glossary = SlangGlossary()
+
+    @Test
+    fun urMiBestFriend_resolvesUrAsYouAreAndMiAsMy() {
+        val prepared = ContextualTextNormalizer.prepareForTranslation(
+            text = "Ur mi best friend",
+            source = AppLanguage.ENGLISH,
+            glossary = glossary
+        )
+        assertEquals("You're my best friend", prepared.textForEngine)
+        assertTrue(prepared.protectedSpans.isEmpty())
+    }
+
+    @Test
+    fun urMyBestFriend_resolvesUrAsYouAre() {
+        val prepared = ContextualTextNormalizer.prepareForTranslation(
+            text = "Ur my best friend",
+            source = AppLanguage.ENGLISH,
+            glossary = glossary
+        )
+        assertEquals("You're my best friend", prepared.textForEngine)
+    }
+
+    @Test
+    fun thisAPruebaOfTheApp_infersIsAndProtectsPruebaFromMlKitDistortion() {
+        val original = "This a prueba of the app"
+        val prepared = ContextualTextNormalizer.prepareForTranslation(
+            text = original,
+            source = AppLanguage.ENGLISH,
+            glossary = glossary
+        )
+
+        assertEquals("This is a 90800 of the app", prepared.textForEngine)
+        assertEquals(mapOf("90800" to "prueba"), prepared.protectedSpans)
+
+        // Simulando que ML Kit traduce el marco con género neutro/masculino sobre el marcador
+        val restored = ContextualTextNormalizer.polishOutput(
+            originalText = original,
+            translatedText = "Esto es un 90800 de la aplicación",
+            source = AppLanguage.ENGLISH,
+            target = AppLanguage.SPANISH,
+            preparedInput = prepared
+        )
+        assertEquals("Esta es una prueba de la aplicación", restored)
+    }
+
+    @Test
+    fun iLoveMiPerro_normalizesMiAndProtectsPerro() {
+        val original = "I love mi perro"
+        val prepared = ContextualTextNormalizer.prepareForTranslation(
+            text = original,
+            source = AppLanguage.ENGLISH,
+            glossary = glossary
+        )
+
+        assertEquals("I love my 90800", prepared.textForEngine)
+        assertEquals(mapOf("90800" to "perro"), prepared.protectedSpans)
+
+        val restored = ContextualTextNormalizer.polishOutput(
+            originalText = original,
+            translatedText = "Amo a mi 90800",
+            source = AppLanguage.ENGLISH,
+            target = AppLanguage.SPANISH,
+            preparedInput = prepared
+        )
+        assertEquals("Amo a mi perro", restored)
+    }
+
+    @Test
+    fun myAmigoIsHere_protectsAmigo() {
+        val original = "My amigo is here"
+        val prepared = ContextualTextNormalizer.prepareForTranslation(
+            text = original,
+            source = AppLanguage.ENGLISH,
+            glossary = glossary
+        )
+
+        assertEquals("My 90800 is here", prepared.textForEngine)
+        assertEquals(mapOf("90800" to "amigo"), prepared.protectedSpans)
+
+        val restored = ContextualTextNormalizer.polishOutput(
+            originalText = original,
+            translatedText = "Mi 90800 está aquí",
+            source = AppLanguage.ENGLISH,
+            target = AppLanguage.SPANISH,
+            preparedInput = prepared
+        )
+        assertEquals("Mi amigo está aquí", restored)
+    }
+
+    @Test
+    fun pureEnglishAndPureSpanish_areNotCorruptedByProtection() {
+        val pureEnglish = ContextualTextNormalizer.prepareForTranslation(
+            text = "Press start to begin your next mission.",
+            source = AppLanguage.ENGLISH,
+            glossary = glossary
+        )
+        assertEquals("Press start to begin your next mission.", pureEnglish.textForEngine)
+        assertTrue(pureEnglish.protectedSpans.isEmpty())
+
+        val pureSpanish = ContextualTextNormalizer.prepareForTranslation(
+            text = "Esta es una prueba de la aplicación",
+            source = AppLanguage.SPANISH,
+            glossary = glossary
+        )
+        assertEquals("Esta es una prueba de la aplicación", pureSpanish.textForEngine)
+        assertTrue(pureSpanish.protectedSpans.isEmpty())
+    }
+
+    @Test
+    fun accentedSpanishWordInEnglishFrame_isProtected() {
+        val prepared = ContextualTextNormalizer.prepareForTranslation(
+            text = "That canción is amazing",
+            source = AppLanguage.ENGLISH,
+            glossary = glossary
+        )
+        assertEquals("That 90800 is amazing", prepared.textForEngine)
+        assertEquals(mapOf("90800" to "canción"), prepared.protectedSpans)
+    }
 
     @Test
     fun referenceMessage_resolvesUrAsYouAreAndNormalizesVocativeAndPronoun() {
@@ -76,7 +195,6 @@ class ContextualTextNormalizerTest {
             "I'm not going to lie, don't be mad",
             ContextualTextNormalizer.normalizeForTranslation("im ngl, dont be mad", AppLanguage.ENGLISH, glossary)
         )
-        // "r" aislado sin sujeto/contexto verbal no se modifica a ciegas
         assertEquals(
             "modelo r",
             ContextualTextNormalizer.normalizeForTranslation("modelo r", AppLanguage.ENGLISH, glossary)

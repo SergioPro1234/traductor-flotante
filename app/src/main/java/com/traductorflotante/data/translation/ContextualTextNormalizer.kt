@@ -3,15 +3,31 @@ package com.traductorflotante.data.translation
 import com.traductorflotante.core.model.AppLanguage
 
 /**
- * Analizador contextual ligero que resuelve abreviaciones ambiguas de Internet
- * según la estructura gramatical de la frase antes de traducir con ML Kit.
- *
- * Prioridad:
- * 1. Análisis contextual de tokens vecinos (p. ej. "ur my best friend" → "you're",
- *    "ur best friend" → "your").
- * 2. Contracciones y pronombres informales ("im" → "I'm", "i" → "I").
- * 3. Abreviaciones no ambiguas delegadas a [SlangGlossary].
- * 4. Puntuación natural para vocativos ("Idk bro," → "I don't know, bro,").
+ * Resultado de la preparación contextual de una oración antes de enviarla a ML Kit.
+ * [protectedSpans] guarda fragmentos válidos que ya estaban en el idioma de destino
+ * (p. ej. "prueba", "amigo", "perro") reemplazados por marcadores numéricos estables
+ * para que ML Kit no los deforme (como "prueba" → "pruelba").
+ */
+data class PreparedTranslationInput(
+    val textForEngine: String,
+    val protectedSpans: Map<String, String> = emptyMap()
+) {
+    fun restoreProtectedSpans(translatedText: String): String {
+        if (protectedSpans.isEmpty()) return translatedText
+        var restored = translatedText
+        for ((marker, originalWord) in protectedSpans) {
+            restored = restored.replace(marker, originalWord)
+        }
+        return restored
+    }
+}
+
+/**
+ * Analizador contextual ligero que procesa:
+ * 1. Abreviaciones ambiguas según contexto gramatical ("ur my" / "ur mi" → "you're my").
+ * 2. Omisiones gramaticales evidentes en inglés informal ("This a ..." → "This is a ...").
+ * 3. Detección y protección de palabras españolas válidas dentro de frases en inglés (Spanglish).
+ * 4. Contracciones informales ("im", "dont", "gonna", "i" → "I") y puntuación vocativa.
  *
  * No censura, no suaviza y no altera el tono original.
  */
@@ -21,7 +37,7 @@ object ContextualTextNormalizer {
 
     // Palabras que tras "ur" indican estructura de verbo ser/estar ("you're")
     private val YOU_ARE_DETERMINERS = setOf(
-        "my", "our", "their", "his", "her", "its",
+        "my", "mi", "our", "their", "his", "her", "its",
         "a", "an", "the", "this", "that", "these", "those", "such"
     )
 
@@ -51,6 +67,34 @@ object ContextualTextNormalizer {
     )
 
     private val ENGLISH_VOCATIVES = setOf("bro", "bruh", "dude", "man", "sis", "mate", "homie")
+
+    // Demostrativos/pronombres donde falta "is" cuando siguen directamente un artículo/posesivo
+    private val COPULA_SUBJECTS = setOf("this", "that", "it")
+    private val COPULA_FOLLOWERS = setOf("a", "an", "the", "my", "mi", "our", "his", "her", "their")
+
+    // Señales de que una frase tiene base inglesa (permite distinguir Spanglish de español puro)
+    private val ENGLISH_STRUCTURE_WORDS = setOf(
+        "the", "is", "are", "am", "was", "were", "this", "that", "of", "to",
+        "in", "on", "for", "with", "my", "your", "you", "you're", "ur", "i",
+        "i'm", "love", "like", "have", "here", "there", "app", "best", "friend",
+        "always", "support", "idk", "bro", "bruh", "a", "an", "not", "do", "don't",
+        "what", "who", "where", "how", "why", "good", "bad", "very", "so"
+    )
+
+    // Palabras españolas frecuentes en Spanglish que no son homógrafas con palabras inglesas comunes.
+    // Actúa como apoyo junto con detección de tildes/ñ para evitar que ML Kit las deforme.
+    private val SPANISH_LOANWORDS_IN_ENGLISH = setOf(
+        "prueba", "amigo", "amiga", "amigos", "amigas", "perro", "perra", "gato", "gata",
+        "casa", "calle", "escuela", "trabajo", "familia", "comida", "agua", "dinero",
+        "plata", "tiempo", "juego", "nivel", "ayuda", "problema", "pregunta", "respuesta",
+        "hermano", "hermana", "mama", "papa", "novio", "novia", "vida", "muerte",
+        "historia", "nombre", "fiesta", "gente", "persona", "mundo", "mierda", "chucha",
+        "weon", "culiao", "fome", "bacan", "pololo", "polola", "broma", "mentira",
+        "verdad", "suerte", "fuerza", "ganas", "loco", "loca", "bueno", "buena",
+        "malo", "mala", "grande", "lindo", "linda", "bonito", "bonita", "feo", "fea"
+    )
+
+    private val SPANISH_DIACRITICS = Regex("[áéíóúüñÁÉÍÓÚÜÑ]")
 
     private val ENGLISH_INFORMAL_CONTRACTIONS = mapOf(
         "im" to "I'm",
@@ -84,21 +128,47 @@ object ContextualTextNormalizer {
         "\\b([Nn]o sé)\\s+(?:hermano|bro)\\b"
     )
 
+    // Evita "un prueba" si ML Kit asignó masculino a un marcador numérico de sustantivo femenino conocido
+    private val FEMININE_SPANISH_WORDS = setOf(
+        "prueba", "amiga", "casa", "calle", "escuela", "familia", "comida", "agua",
+        "plata", "ayuda", "pregunta", "respuesta", "hermana", "mama", "novia", "vida",
+        "muerte", "historia", "fiesta", "gente", "persona", "mierda", "chucha", "broma",
+        "mentira", "verdad", "suerte", "fuerza"
+    )
+
+    /**
+     * Versión simple sin protección de marcadores (compatible con llamadas y pruebas existentes).
+     */
     fun normalizeForTranslation(
         text: String,
         source: AppLanguage,
         glossary: SlangGlossary
-    ): String {
+    ): String = prepareForTranslation(text, source, glossary).textForEngine
+
+    /**
+     * Prepara una oración analizando contexto, abreviaciones, omisiones evidentes
+     * y protegiendo palabras españolas válidas dentro de frases en inglés (Spanglish).
+     */
+    fun prepareForTranslation(
+        text: String,
+        source: AppLanguage,
+        glossary: SlangGlossary
+    ): PreparedTranslationInput {
         if (source == AppLanguage.SPANISH) {
-            return glossary.expandAbbreviations(text, source)
+            return PreparedTranslationInput(
+                textForEngine = glossary.expandAbbreviations(text, source)
+            )
         }
 
         val tokens = TOKEN_REGEX.findAll(text).map { it.value }.toList()
-        if (tokens.isEmpty()) return text
+        if (tokens.isEmpty()) return PreparedTranslationInput(text)
 
-        // Extraemos solo índices de palabras para analizar vecinos ignorando espacios
         val wordIndices = tokens.indices.filter { isWordToken(tokens[it]) }
         val result = tokens.toMutableList()
+        val lowerWords = wordIndices.map { tokens[it].lowercase() }
+        val hasEnglishFrame = hasEnglishSentenceFrame(lowerWords)
+        val protectedSpans = LinkedHashMap<String, String>()
+        var markerSeq = 0
 
         for (pos in wordIndices.indices) {
             val tokenIndex = wordIndices[pos]
@@ -107,6 +177,21 @@ object ContextualTextNormalizer {
             val prevWord = wordIndices.getOrNull(pos - 1)?.let { tokens[it].lowercase() }
             val nextWord = wordIndices.getOrNull(pos + 1)?.let { tokens[it].lowercase() }
 
+            // 1. Resolver "mi" en frases mixtas inglesas ("Ur mi best friend", "I love mi perro")
+            if (lower == "mi" && hasEnglishFrame && prevWord != "do" && prevWord != "re") {
+                result[tokenIndex] = if (rawWord[0].isUpperCase()) "My" else "my"
+                continue
+            }
+
+            // 2. Proteger palabras españolas válidas dentro de frases mixtas EN→ES
+            if (hasEnglishFrame && isValidSpanishWordInMixedSentence(rawWord, lower)) {
+                val marker = "9080${markerSeq++}"
+                protectedSpans[marker] = rawWord
+                result[tokenIndex] = marker
+                continue
+            }
+
+            // 3. Resolución contextual de abreviaciones y contracciones
             val replacement = when (lower) {
                 "i" -> "I"
                 "ur" -> resolveUr(prevWord = prevWord, nextWord = nextWord)
@@ -123,7 +208,18 @@ object ContextualTextNormalizer {
             }
         }
 
-        return normalizeEnglishVocativeCommas(result.joinToString(separator = ""))
+        // 4. Inferencia prudente de verbo "is" omitido ("This a prueba..." → "This is a 90800...")
+        val joined = if (hasEnglishFrame) {
+            inferMissingEnglishCopula(result.joinToString(separator = ""))
+        } else {
+            result.joinToString(separator = "")
+        }
+
+        val withVocatives = normalizeEnglishVocativeCommas(joined)
+        return PreparedTranslationInput(
+            textForEngine = withVocatives,
+            protectedSpans = protectedSpans
+        )
     }
 
     /**
@@ -131,51 +227,72 @@ object ContextualTextNormalizer {
      */
     fun resolveUr(prevWord: String?, nextWord: String?): String {
         if (nextWord == null) {
-            // Final de cláusula ("yes ur", "sure ur") suele ser "you're"
             return "you're"
         }
 
         if (nextWord in YOU_ARE_DETERMINERS) {
-            // "ur my best friend" -> "you're my best friend"
+            // "ur my best friend" / "ur mi best friend" -> "you're my best friend"
             // "ur a genius" -> "you're a genius"
             return "you're"
         }
 
         if (nextWord in YOU_ARE_MODIFIERS || nextWord in YOU_ARE_PREDICATES) {
-            // "ur so funny", "ur not ready", "ur right" -> "you're ..."
             return "you're"
         }
 
-        if (nextWord.length >= 5 && nextWord.endsWith("ing") && nextWord != "thing" && nextWord != "ring" && nextWord != "king" && nextWord != "wing" && nextWord != "bring") {
-            // "ur lying", "ur playing", "ur cheating" -> "you're ..."
+        if (
+            nextWord.length >= 5 &&
+            nextWord.endsWith("ing") &&
+            nextWord !in setOf("thing", "ring", "king", "wing", "bring")
+        ) {
             return "you're"
         }
 
-        if (prevWord == "cause" || prevWord == "cuz" || prevWord == "because" || prevWord == "when" || prevWord == "if") {
-            if (nextWord == "good" || nextWord == "mad" || nextWord == "done") {
-                return "you're"
-            }
+        if (prevWord in setOf("cause", "cuz", "because", "when", "if") && nextWord in setOf("good", "mad", "done")) {
+            return "you're"
         }
 
-        // En el resto de casos con sustantivo o posesivo ("ur phone", "ur fault", "ur best friend") -> "your"
         return "your"
     }
 
     /**
-     * Pulido mínimo post-traducción para conservar puntuación natural de vocativos
-     * y mantener "bro" si el texto original en inglés usó "bro".
+     * Restaura palabras españolas protegidas y aplica pulido mínimo de género/vocativo
+     * sin censurar ni suavizar la traducción.
      */
     fun polishOutput(
         originalText: String,
         translatedText: String,
         source: AppLanguage,
-        target: AppLanguage
+        target: AppLanguage,
+        preparedInput: PreparedTranslationInput? = null
     ): String {
         if (source != AppLanguage.ENGLISH || target != AppLanguage.SPANISH) {
             return translatedText
         }
 
-        var output = translatedText.trim()
+        var output = preparedInput?.restoreProtectedSpans(translatedText)?.trim()
+            ?: translatedText.trim()
+
+        // Corregir artículo indefinido si ML Kit devolvió "un prueba" / "un amiga" para sustantivo femenino protegido
+        if (preparedInput != null && preparedInput.protectedSpans.isNotEmpty()) {
+            for (word in preparedInput.protectedSpans.values) {
+                val lowerWord = word.lowercase()
+                if (lowerWord in FEMININE_SPANISH_WORDS) {
+                    output = output.replace(
+                        Regex("\\bun\\s+(${Regex.escape(word)})\\b", RegexOption.IGNORE_CASE)
+                    ) { match ->
+                        "una ${match.groupValues[1]}"
+                    }
+                    output = output.replace(
+                        Regex("\\b([Ee])sto\\s+es\\s+(una\\s+${Regex.escape(word)})\\b", RegexOption.IGNORE_CASE)
+                    ) { match ->
+                        val initial = if (match.groupValues[1].first().isUpperCase()) "Esta" else "esta"
+                        "$initial es ${match.groupValues[2]}"
+                    }
+                }
+            }
+        }
+
         val originalHasBro = Regex("\\bbro\\b", RegexOption.IGNORE_CASE).containsMatchIn(originalText)
         if (originalHasBro) {
             output = output.replace(SPANISH_NO_SE_HERMANO) { match ->
@@ -183,7 +300,6 @@ object ContextualTextNormalizer {
             }
         }
 
-        // Capitalizar la primera letra si el original empezaba con mayúscula
         if (originalText.firstOrNull()?.isUpperCase() == true && output.isNotEmpty()) {
             output = if (output.startsWith("¿") && output.length > 1) {
                 "¿" + output[1].uppercaseChar() + output.substring(2)
@@ -195,6 +311,36 @@ object ContextualTextNormalizer {
         }
 
         return output
+    }
+
+    private fun hasEnglishSentenceFrame(lowerWords: List<String>): Boolean {
+        val englishCount = lowerWords.count { it in ENGLISH_STRUCTURE_WORDS }
+        return englishCount >= 2 || (lowerWords.size <= 3 && englishCount >= 1)
+    }
+
+    private fun isValidSpanishWordInMixedSentence(rawWord: String, lower: String): Boolean {
+        if (lower in SPANISH_LOANWORDS_IN_ENGLISH) return true
+        // Palabras con tildes o ñ en una frase mayoritariamente inglesa son claramente españolas
+        if (SPANISH_DIACRITICS.containsMatchIn(rawWord)) return true
+        return false
+    }
+
+    /**
+     * Infiere el verbo "is" únicamente en construcciones demostrativas muy claras
+     * como "This a ..." / "That a ..." / "This my ..." donde el verbo se omitió.
+     */
+    private fun inferMissingEnglishCopula(text: String): String {
+        val pattern = Regex(
+            "^(\\s*)(${COPULA_SUBJECTS.joinToString("|")})(\\s+)(${COPULA_FOLLOWERS.joinToString("|")})\\b",
+            RegexOption.IGNORE_CASE
+        )
+        return pattern.replace(text) { match ->
+            val leading = match.groupValues[1]
+            val subject = match.groupValues[2]
+            val space = match.groupValues[3]
+            val follower = match.groupValues[4]
+            "$leading$subject is$space$follower"
+        }
     }
 
     private fun normalizeEnglishVocativeCommas(text: String): String {

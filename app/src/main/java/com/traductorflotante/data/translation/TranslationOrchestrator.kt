@@ -176,19 +176,20 @@ class TranslationOrchestrator(
             return TranslationOutcome.Failure(TranslationError.ModelNotDownloaded(target))
         }
 
-        val preparedText = ContextualTextNormalizer.normalizeForTranslation(
+        val preparedInput = ContextualTextNormalizer.prepareForTranslation(
             text = text,
             source = source,
             glossary = slangGlossary
         )
 
-        return engine.translate(preparedText, source, target).fold(
+        return engine.translate(preparedInput.textForEngine, source, target).fold(
             onSuccess = { rawTranslated ->
                 val translated = ContextualTextNormalizer.polishOutput(
                     originalText = text,
                     translatedText = rawTranslated,
                     source = source,
-                    target = target
+                    target = target,
+                    preparedInput = preparedInput
                 )
                 cache.put(source, target, text, translated)
                 if (skipIfUnchanged && translated.trim().equals(text, ignoreCase = true)) {
