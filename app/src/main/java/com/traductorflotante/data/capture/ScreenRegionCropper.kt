@@ -60,14 +60,17 @@ object ScreenRegionCropper {
 
     /**
      * Convierte un rectángulo en coordenadas de pantalla hacia las dimensiones reales
-     * del Bitmap capturado sin añadir margen extra que invada mensajes vecinos.
+     * del Bitmap capturado. Permite un margen controlado y pequeño para evitar cortar
+     * la primera o última letra sin invadir mensajes vecinos.
      */
     fun mapToBitmap(
         rect: PixelRect,
         overlayWidthPx: Int,
         overlayHeightPx: Int,
         bitmapWidthPx: Int,
-        bitmapHeightPx: Int
+        bitmapHeightPx: Int,
+        paddingXPx: Int = 0,
+        paddingYPx: Int = 0
     ): PixelRect {
         if (overlayWidthPx <= 0 || overlayHeightPx <= 0 || bitmapWidthPx <= 0 || bitmapHeightPx <= 0) {
             return PixelRect(0, 0, 0, 0)
@@ -76,10 +79,10 @@ object ScreenRegionCropper {
         val scaleX = bitmapWidthPx.toFloat() / overlayWidthPx.toFloat()
         val scaleY = bitmapHeightPx.toFloat() / overlayHeightPx.toFloat()
 
-        val left = (rect.left * scaleX).roundToInt().coerceIn(0, bitmapWidthPx - 1)
-        val top = (rect.top * scaleY).roundToInt().coerceIn(0, bitmapHeightPx - 1)
-        val right = (rect.right * scaleX).roundToInt().coerceIn(left + 1, bitmapWidthPx)
-        val bottom = (rect.bottom * scaleY).roundToInt().coerceIn(top + 1, bitmapHeightPx)
+        val left = ((rect.left * scaleX).roundToInt() - paddingXPx).coerceIn(0, bitmapWidthPx - 1)
+        val top = ((rect.top * scaleY).roundToInt() - paddingYPx).coerceIn(0, bitmapHeightPx - 1)
+        val right = ((rect.right * scaleX).roundToInt() + paddingXPx).coerceIn(left + 1, bitmapWidthPx)
+        val bottom = ((rect.bottom * scaleY).roundToInt() + paddingYPx).coerceIn(top + 1, bitmapHeightPx)
 
         return PixelRect(left = left, top = top, right = right, bottom = bottom)
     }

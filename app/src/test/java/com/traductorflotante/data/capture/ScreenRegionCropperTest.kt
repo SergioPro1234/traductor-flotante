@@ -94,4 +94,18 @@ class ScreenRegionCropperTest {
         )
         assertEquals(PixelRect(0, 0, 1080, 2400), clamped)
     }
+
+    @Test
+    fun mapToBitmap_appliesControlledPaddingSafely() {
+        val padded = ScreenRegionCropper.mapToBitmap(
+            rect = PixelRect(40, 200, 900, 320),
+            overlayWidthPx = 1224,
+            overlayHeightPx = 2700,
+            bitmapWidthPx = 1224,
+            bitmapHeightPx = 2700,
+            paddingXPx = 12,
+            paddingYPx = 6
+        )
+        assertEquals(PixelRect(28, 194, 912, 326), padded)
+    }
 }

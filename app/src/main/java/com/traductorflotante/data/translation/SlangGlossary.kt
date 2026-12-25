@@ -57,6 +57,14 @@ class SlangGlossary(
         }
     }
 
+    fun lookupAbbreviation(lowercaseWord: String, source: AppLanguage): String? {
+        val table = when (source) {
+            AppLanguage.ENGLISH -> enAbbreviations
+            AppLanguage.SPANISH -> esAbbreviations
+        }
+        return table[lowercaseWord]
+    }
+
     private fun splitTrailingPunctuation(input: String): Pair<String, String> {
         var end = input.length
         while (end > 0 && input[end - 1] in TRAILING_PUNCT) {
@@ -169,7 +177,7 @@ class SlangGlossary(
             "gtfo" to "get the fuck out",
             "ffs" to "for fuck's sake",
             "tbh" to "to be honest",
-            "ngl" to "not gonna lie",
+            "ngl" to "not going to lie",
             "imo" to "in my opinion",
             "imho" to "in my humble opinion",
             "fyi" to "for your information",
@@ -188,8 +196,6 @@ class SlangGlossary(
             "wp" to "well played",
             "ez" to "easy",
             "u" to "you",
-            "ur" to "your",
-            "r" to "are",
             "bc" to "because",
             "cuz" to "because"
         )

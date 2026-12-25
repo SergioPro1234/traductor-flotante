@@ -286,12 +286,16 @@ class ScreenCaptureService : Service() {
                         return@setOnImageAvailableListener
                     }
 
+                    val padX = (4f * resources.displayMetrics.density).toInt()
+                    val padY = (2f * resources.displayMetrics.density).toInt()
                     val cropRect = ScreenRegionCropper.mapToBitmap(
                         rect = request.region,
                         overlayWidthPx = request.overlayWidth.takeIf { it > 0 } ?: fullBitmap.width,
                         overlayHeightPx = request.overlayHeight.takeIf { it > 0 } ?: fullBitmap.height,
                         bitmapWidthPx = fullBitmap.width,
-                        bitmapHeightPx = fullBitmap.height
+                        bitmapHeightPx = fullBitmap.height,
+                        paddingXPx = padX,
+                        paddingYPx = padY
                     )
 
                     val croppedBitmap = try {
